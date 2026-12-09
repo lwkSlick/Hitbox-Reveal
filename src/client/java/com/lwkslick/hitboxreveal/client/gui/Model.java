@@ -43,7 +43,12 @@ public final class Model {
             this.desc = desc == null ? "" : tr("hitboxreveal.option." + id + ".desc", desc);
         }
 
-        public boolean isAvailable() { return available.getAsBoolean(); }
+        /** Server opt-out flag that switches this option off, or 0. */
+        int limitBit = 0;
+
+        public boolean isLimited() { return com.lwkslick.hitboxreveal.client.ServerLimits.has(limitBit); }
+
+        public boolean isAvailable() { return !isLimited() && available.getAsBoolean(); }
 
         Opt when(BooleanSupplier s) { this.available = s; return this; }
 
@@ -393,6 +398,15 @@ public final class Model {
         Tab presets = new Tab("presets", "Presets", "Start from a look, or share yours with a code", false);
         presets.presets = true;
         tabs.add(presets);
+
+        // Options a server can switch off (see ServerLimits)
+        for (Tab t : tabs) for (Group g : t.groups) for (Opt o : g.opts) {
+            if (o.id.equals("enabled")) o.limitBit = com.lwkslick.hitboxreveal.client.ServerLimits.MOD;
+            else if (o.id.equals("revealAll")) o.limitBit = com.lwkslick.hitboxreveal.client.ServerLimits.REVEAL_ALL;
+            else if (o.id.equals("soloAutoReveal")) o.limitBit = com.lwkslick.hitboxreveal.client.ServerLimits.SOLO;
+            else if (o.id.equals("entityBoxes") || o.id.equals("mobBoxes")) o.limitBit = com.lwkslick.hitboxreveal.client.ServerLimits.ENTITIES;
+            else if (o.id.startsWith("cue") && o instanceof Bool) o.limitBit = com.lwkslick.hitboxreveal.client.ServerLimits.CUES;
+        }
         return tabs;
     }
 }

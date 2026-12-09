@@ -318,7 +318,10 @@ public class HitboxConfigScreen extends Screen {
                     int indent = it.group != null && it.group.collapsible && query().isEmpty() ? 18 : 8;
                     String label = textRenderer.trimToWidth(it.text, Math.max(10, cx - x0 - indent - 6));
                     ctx.drawText(textRenderer, label, x0 + indent, it.y + 7, on ? INK : DIM, false);
-                    drawControl(ctx, o, cx, it.y, cw, on);
+                    if (o.isLimited()) {
+                        String lim = Model.tr("hitboxreveal.limited", "Limited by this server");
+                        ctx.drawText(textRenderer, lim, x1 - 10 - textRenderer.getWidth(lim), it.y + 7, 0xFFF5C542, false);
+                    } else drawControl(ctx, o, cx, it.y, cw, on);
                     if (hover && mx < cx && !o.desc.isEmpty()) tip = o;
                 }
                 case FRIEND_ADD -> {

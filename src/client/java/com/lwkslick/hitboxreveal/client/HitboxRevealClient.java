@@ -115,6 +115,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		ModConfig.load();
+		ServerLimits.register();
 
 		KeyBinding.Category hitboxCategory = new KeyBinding.Category(net.minecraft.util.Identifier.of("hitboxreveal", "keycategory"));
 		toggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
@@ -138,7 +139,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 
 		AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
 			if (!(world instanceof net.minecraft.client.world.ClientWorld)) return ActionResult.PASS;
-			if (!ModConfig.enabled) return ActionResult.PASS;
+			if (!ModConfig.enabled || ServerLimits.has(ServerLimits.MOD)) return ActionResult.PASS;
 			if (entity instanceof PlayerEntity target) {
 				if (skipFriend(target, MinecraftClient.getInstance())) return ActionResult.PASS;
 				if (isHidden(target, MinecraftClient.getInstance())) return ActionResult.PASS;
@@ -214,7 +215,8 @@ public class HitboxRevealClient implements ClientModInitializer {
 			}
 
 			// ── Solo auto-reveal ──────────────────────────────────────────
-			if (ModConfig.soloAutoReveal && ModConfig.enabled && client.world != null && client.player != null) {
+			if (ModConfig.soloAutoReveal && ModConfig.enabled && !ServerLimits.has(ServerLimits.SOLO) && !ServerLimits.has(ServerLimits.MOD)
+					&& client.world != null && client.player != null) {
 				java.util.List<PlayerEntity> nearby = new java.util.ArrayList<>();
 				for (PlayerEntity p : client.world.getPlayers()) {
 					if (p == client.player) continue;
@@ -255,7 +257,8 @@ public class HitboxRevealClient implements ClientModInitializer {
 				soloAutoTargets.clear();
 			}
 
-			if (ModConfig.revealAll && ModConfig.enabled && client.world != null) {
+			if (ModConfig.revealAll && ModConfig.enabled && !ServerLimits.has(ServerLimits.REVEAL_ALL) && !ServerLimits.has(ServerLimits.MOD)
+					&& client.world != null) {
 				for (net.minecraft.entity.player.PlayerEntity p : client.world.getPlayers()) {
 					if (p != client.player && !skipFriend(p, client) && !isHidden(p, client)) {
 						revealedPlayers.put(p.getUuid(), Integer.MAX_VALUE);
@@ -279,7 +282,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 
 		WorldRenderEvents.AFTER_ENTITIES.register(context -> {
 			MinecraftClient client = MinecraftClient.getInstance();
-			if (!ModConfig.enabled || ModConfig.styleStreamer) return;
+			if (!ModConfig.enabled || ModConfig.styleStreamer || ServerLimits.has(ServerLimits.MOD)) return;
 			if (client.world == null || client.player == null) return;
 			revealStart.keySet().removeIf(id -> !revealedPlayers.containsKey(id));
 
@@ -339,7 +342,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 				HitboxRenderer.renderBox(context, player, color, alpha, isSelf ? -1f : PvpCues.fillLevel(player));
 				HitboxRenderer.scale = 1f;
 				if (ModConfig.distanceLabel && !isSelf) HitboxRenderer.renderDistanceLabel(context, player, alpha);
-				if (ModConfig.cueCombo && ModConfig.cueComboCount && !isSelf) {
+				if (ModConfig.cueCombo && ModConfig.cueComboCount && !isSelf && PvpCues.on()) {
 					int n = PvpCues.comboCount(player.getUuid());
 					if (n >= 2) HitboxRenderer.renderLabel(context, player, "x" + n, PvpCues.color(client.player, player, ModConfig.colorDefault),
 							Math.max(alpha, 0.6f), ModConfig.distanceLabel ? 1.05 : 0.75);
@@ -348,17 +351,18 @@ public class HitboxRevealClient implements ClientModInitializer {
 
 			// Hit ghosts and sparks
 			float tp = client.getRenderTickCounter().getTickProgress(false);
-			for (PvpCues.Ghost g : PvpCues.ghosts) {
+			if (PvpCues.on()) for (PvpCues.Ghost g : PvpCues.ghosts) {
 				float age = (PvpCues.ticks - g.at() + tp) / PvpCues.GHOST_LIFE;
 				HitboxRenderer.renderWorldBoxOutline(context, g.box(), g.color(), 0.5f * (1f - Math.min(1f, age)));
 			}
-			for (PvpCues.Spark sp : PvpCues.sparks) {
+			if (PvpCues.on()) for (PvpCues.Spark sp : PvpCues.sparks) {
 				float age = Math.min(1f, (PvpCues.ticks - sp.at() + tp) / PvpCues.SPARK_LIFE);
 				HitboxRenderer.renderSpark(context, sp.pos(), sp.color(), age);
 			}
 
 			// Mob hitboxes (off by default)
-			if (ModConfig.mobBoxes && (ModConfig.mobHostile || ModConfig.mobPassive)) {
+			boolean entitiesAllowed = !ServerLimits.has(ServerLimits.ENTITIES);
+			if (entitiesAllowed && ModConfig.mobBoxes && (ModConfig.mobHostile || ModConfig.mobPassive)) {
 				Vec3d mp = client.player.getEntityPos();
 				Box mb = new Box(mp.subtract(48, 48, 48), mp.add(48, 48, 48));
 				for (net.minecraft.entity.mob.MobEntity mob : client.world.getEntitiesByClass(net.minecraft.entity.mob.MobEntity.class, mb,
@@ -372,11 +376,11 @@ public class HitboxRevealClient implements ClientModInitializer {
 
 			// Entity hitboxes
 			boolean anyEntityEnabled = ModConfig.pearlEnabled || ModConfig.arrowEnabled || ModConfig.windChargeEnabled || ModConfig.tntMinecartEnabled || ModConfig.fireballEnabled || ModConfig.boatEnabled || ModConfig.spectralArrowEnabled || ModConfig.tridentEnabled || ModConfig.snowballEnabled || ModConfig.eggEnabled || ModConfig.potionEnabled || ModConfig.witherSkullEnabled || ModConfig.shulkerBulletEnabled || ModConfig.endCrystalEnabled || ModConfig.tntEnabled || ModConfig.fireworkEnabled || ModConfig.areaEffectCloudEnabled || ModConfig.evokerFangsEnabled || ModConfig.eyeOfEnderEnabled || ModConfig.fishingBobberEnabled;
-			if (anyEntityEnabled && ModConfig.entityBoxes) {
+			if (entitiesAllowed && anyEntityEnabled && ModConfig.entityBoxes) {
 				Vec3d _ep = new Vec3d(client.player.getX(), client.player.getY(), client.player.getZ());
 				Box _eb = new Box(_ep.subtract(64,64,64), _ep.add(64,64,64));
 				for (net.minecraft.entity.Entity entity : client.world.getEntitiesByClass(net.minecraft.entity.Entity.class, _eb, e -> !e.isRemoved())) {
-				boolean incoming = ModConfig.cueIncoming && PvpCues.isIncoming(client.player, entity);
+				boolean incoming = ModConfig.cueIncoming && PvpCues.on() && PvpCues.isIncoming(client.player, entity);
 				if (entity instanceof net.minecraft.entity.projectile.ProjectileEntity proj) {
 					net.minecraft.entity.Entity owner = proj.getOwner();
 					// Never reveal projectiles thrown by players you can't see.
@@ -440,6 +444,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 
 		net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client2) -> {
 			ModConfig.onLeaveServer();
+			ServerLimits.clear();
 			revealedPlayers.clear();
 			soloAutoTargets.clear();
 			revealAllTargets.clear();

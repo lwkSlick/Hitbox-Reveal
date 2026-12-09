@@ -55,6 +55,9 @@ public final class PvpCues {
 
     private static int lastSelfHurt = 0;
 
+    /** False while the server has turned PvP cues off. */
+    static boolean on() { return !ServerLimits.has(ServerLimits.CUES); }
+
     public static void clear() {
         flashAt.clear(); totemAt.clear(); shieldBreakAt.clear(); combo.clear();
         attackFlags.clear(); ghosts.clear(); sparks.clear(); focus = null;
@@ -103,7 +106,7 @@ public final class PvpCues {
     /** You took damage. Reveals the attacker when they are a visible player. */
     public static void onSelfDamaged(Entity attacker) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (!ModConfig.enabled || !ModConfig.cueAttackers || client.player == null) return;
+        if (!ModConfig.enabled || !ModConfig.cueAttackers || !on() || ServerLimits.has(ServerLimits.MOD) || client.player == null) return;
         if (!(attacker instanceof PlayerEntity p) || p == client.player) return;
         if (HitboxRevealClient.isHidden(p, client)) return;
         if (ModConfig.friendsMode == 0 && HitboxRevealClient.isFriend(p, client)) return;
@@ -180,6 +183,7 @@ public final class PvpCues {
 
     /** Returns the cue color for this player, or {@code base} when no cue applies. Highest priority first. */
     static int color(PlayerEntity me, PlayerEntity p, int base) {
+        if (!on()) return base;
         UUID id = p.getUuid();
         if (ModConfig.cueHitFlash && flashAt.containsKey(id)) return ModConfig.cueColorFlash;
         if (ModConfig.cueTotem && totemAt.containsKey(id)) {
@@ -219,6 +223,7 @@ public final class PvpCues {
     /** Alpha multiplier from timing cues: dim while your weapon recharges, dim non-focus players. */
     static float alpha(PlayerEntity me, PlayerEntity p) {
         float a = 1f;
+        if (!on()) return a;
         if (ModConfig.cueCooldown && cooldown(me) < 1f) a *= 0.4f;
         if (ModConfig.cueFocus && focus != null && !focus.equals(p.getUuid())) a *= 0.35f;
         return a;
@@ -226,7 +231,7 @@ public final class PvpCues {
 
     /** Fill height for the hit-frame drain: full right after a hit, empty when the next hit can land. -1 means normal fill. */
     static float fillLevel(PlayerEntity p) {
-        if (!ModConfig.cueHitDrain || p.hurtTime <= 0 || p.maxHurtTime <= 0) return -1f;
+        if (!ModConfig.cueHitDrain || !on() || p.hurtTime <= 0 || p.maxHurtTime <= 0) return -1f;
         return (float) p.hurtTime / p.maxHurtTime;
     }
 

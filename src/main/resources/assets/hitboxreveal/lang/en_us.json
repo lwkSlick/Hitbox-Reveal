@@ -372,5 +372,6 @@
   "hitboxreveal.preset.colorblind.desc": "Okabe-Ito colors that stay distinct for all common color blindness",
   "hitboxreveal.preset.contrast": "High contrast",
   "hitboxreveal.preset.contrast.desc": "Thick white glowing lines, no fill",
-  "key.hitboxreveal.streamer": "Streamer mode"
+  "key.hitboxreveal.streamer": "Streamer mode",
+  "hitboxreveal.limited": "Limited by this server"
 }

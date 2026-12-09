@@ -14,7 +14,8 @@ final class StatusHud {
         if (client.options.hudHidden || client.player == null) return;
         String mode = ModConfig.revealAll ? "All" : ModConfig.soloAutoReveal ? "Solo" : "On hit";
         String state = ModConfig.enabled ? mode : "Off";
-        String text = "HR · " + state + (ModConfig.entityBoxes ? "" : " · no entities");
+        if (ServerLimits.has(ServerLimits.MOD)) state = "Off by server";
+        String text = "HR · " + state + (ModConfig.entityBoxes ? "" : " · no entities") + (ServerLimits.any() && !ServerLimits.has(ServerLimits.MOD) ? " · limited" : "");
         int w = client.textRenderer.getWidth(text);
         ctx.fill(4, 4, 4 + w + 8, 4 + 14, 0x88000000);
         ctx.fill(4, 4, 6, 4 + 14, ModConfig.enabled ? 0xFF6F8CFF : 0xFF5B5F69);
