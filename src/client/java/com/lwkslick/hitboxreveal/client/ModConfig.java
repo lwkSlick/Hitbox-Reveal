@@ -157,6 +157,7 @@ public class ModConfig {
     public static String  lastNotifiedVersion   = "";
 
     // 1.1.0: PvP cues (all off by default). Every field starting with "cue" is saved automatically.
+    public static boolean cueMaster             = true;   // quick menu switch for every cue
     public static boolean cueHitFlash           = false;
     public static int     cueColorFlash         = 0xFFFFFFFF;
     public static boolean cueHitDrain           = false;
@@ -208,6 +209,8 @@ public class ModConfig {
     public static float   styleFadeEnd          = 96f;
     public static int     styleRevealAnim       = 0;      // 0 none, 1 fade in, 2 grow
     public static boolean styleStreamer         = false;
+    public static java.util.List<String> styleQuickHidden = new java.util.ArrayList<>(java.util.List.of("mobBoxes", "distanceLabel", "selfReveal"));
+    public static int     styleCompat           = 0;      // 0 auto, 1 always, 2 never: vanilla render layers for Iris/VulkanMod
     public static boolean mobBoxes              = false;
     public static boolean mobHostile            = true;
     public static boolean mobPassive            = false;

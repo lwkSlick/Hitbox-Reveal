@@ -56,7 +56,7 @@ public final class PvpCues {
     private static int lastSelfHurt = 0;
 
     /** False while the server has turned PvP cues off. */
-    static boolean on() { return !ServerLimits.has(ServerLimits.CUES); }
+    static boolean on() { return ModConfig.cueMaster && !ServerLimits.has(ServerLimits.CUES); }
 
     public static void clear() {
         flashAt.clear(); totemAt.clear(); shieldBreakAt.clear(); combo.clear();

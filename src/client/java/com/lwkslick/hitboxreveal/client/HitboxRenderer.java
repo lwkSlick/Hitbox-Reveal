@@ -28,6 +28,19 @@ public class HitboxRenderer {
             RenderSetup.builder(FILL_PIPELINE).translucent().build()
     );
 
+    private static final boolean SHADER_OR_VULKAN_MOD =
+            net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris")
+            || net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("vulkanmod");
+
+    /**
+     * Box faces. The default layer is our own see-through pipeline (no depth write). Iris and VulkanMod only know
+     * vanilla pipelines, so with them (or when chosen) faces go through vanilla's debug quads layer instead.
+     */
+    private static RenderLayer fillLayer() {
+        boolean compat = ModConfig.styleCompat == 1 || (ModConfig.styleCompat == 0 && SHADER_OR_VULKAN_MOD);
+        return compat ? RenderLayers.debugQuads() : FILL_LAYER;
+    }
+
     public static void renderBox(WorldRenderContext context, PlayerEntity target, int argbColor, float alpha) {
         renderBox(context, target, argbColor, alpha, -1f);
     }
@@ -103,7 +116,7 @@ public class HitboxRenderer {
             for (Direction dir : Direction.values()) {
                 float faceA = fillLevel >= 0 ? fillA : faceAlpha(dir, alpha);
                 if (faceA <= 0.01f) continue;
-                if (fill == null) fill = consumers.getBuffer(FILL_LAYER);
+                if (fill == null) fill = consumers.getBuffer(fillLayer());
                 boolean isTop = (dir == Direction.UP);
                 float cr = isTop ? r2 : r;
                 float cg = isTop ? g2 : g;
@@ -353,7 +366,7 @@ public class HitboxRenderer {
             float r2 = ((topArgbRaw >> 16) & 0xFF) / 255f;
             float g2 = ((topArgbRaw >> 8)  & 0xFF) / 255f;
             float b2 = ((topArgbRaw)       & 0xFF) / 255f;
-            VertexConsumer fill = consumers.getBuffer(FILL_LAYER);
+            VertexConsumer fill = consumers.getBuffer(fillLayer());
             for (Direction dir : Direction.values()) {
                 drawSide(mat, fill, dir,
                         (float)box.minX, (float)box.minY, (float)box.minZ,

@@ -71,8 +71,8 @@ public class HitboxRevealClient implements ClientModInitializer {
 	}
 
 	private static KeyBinding toggleKey;
-	private static KeyBinding configKey;
-	private static KeyBinding friendKey, modeKey, entityKey, streamerKey;
+	/** H: opens the quick menu, which links to the full settings. */
+	public static KeyBinding menuKey;
 
 	/** Non-player entities within 64 blocks, gathered once per tick instead of once per frame. */
 	private static final List<net.minecraft.entity.Entity> nearbyEntities = new ArrayList<>();
@@ -111,6 +111,13 @@ public class HitboxRevealClient implements ClientModInitializer {
 		return incoming ? ModConfig.cueColorIncoming : color;
 	}
 
+	/** On hit -> Solo auto-reveal -> Reveal all -> On hit. */
+	public static void cycleMode() {
+		if (ModConfig.revealAll) { ModConfig.revealAll = false; ModConfig.soloAutoReveal = false; }
+		else if (ModConfig.soloAutoReveal) { ModConfig.soloAutoReveal = false; ModConfig.revealAll = true; }
+		else ModConfig.soloAutoReveal = true;
+	}
+
 	private static void actionBar(MinecraftClient client, String msg) {
 		if (client.player != null && !ModConfig.styleStreamer) client.player.sendMessage(Text.literal(msg), true);
 	}
@@ -124,20 +131,8 @@ public class HitboxRevealClient implements ClientModInitializer {
 		toggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
 				"key.hitboxreveal.toggle", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, hitboxCategory
 		));
-		configKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-				"key.hitboxreveal.config", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_B, hitboxCategory
-		));
-		friendKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-				"key.hitboxreveal.friends", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, hitboxCategory
-		));
-		modeKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-				"key.hitboxreveal.mode", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, hitboxCategory
-		));
-		entityKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-				"key.hitboxreveal.entities", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, hitboxCategory
-		));
-		streamerKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-				"key.hitboxreveal.streamer", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, hitboxCategory
+		menuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+				"key.hitboxreveal.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_H, hitboxCategory
 		));
 
 		AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
@@ -163,37 +158,10 @@ public class HitboxRevealClient implements ClientModInitializer {
 			while (toggleKey.wasPressed()) {
 				ModConfig.enabled = !ModConfig.enabled;
 				actionBar(client, "HitboxReveal: " + (ModConfig.enabled ? "§aON" : "§cOFF"));
-			}
-			while (friendKey.wasPressed()) {
-				if (client.crosshairTarget instanceof net.minecraft.util.hit.EntityHitResult ehr
-						&& ehr.getEntity() instanceof PlayerEntity target && !isHidden(target, client)) {
-					String name = target.getName().getString();
-					if (ModConfig.friends.remove(name)) actionBar(client, "§7" + name + " §cremoved from friends");
-					else { ModConfig.friends.add(name); actionBar(client, "§7" + name + " §aadded to friends"); }
-					ModConfig.save();
-				} else actionBar(client, "§7Look at a player to add or remove them as a friend");
-			}
-			while (modeKey.wasPressed()) {
-				// On hit -> Solo auto-reveal -> Reveal all -> On hit
-				if (ModConfig.revealAll) { ModConfig.revealAll = false; ModConfig.soloAutoReveal = false; actionBar(client, "HitboxReveal mode: §eOn hit"); }
-				else if (ModConfig.soloAutoReveal) { ModConfig.soloAutoReveal = false; ModConfig.revealAll = true; actionBar(client, "HitboxReveal mode: §eReveal all"); }
-				else { ModConfig.soloAutoReveal = true; actionBar(client, "HitboxReveal mode: §eSolo auto-reveal"); }
 				ModConfig.save();
 			}
-			while (entityKey.wasPressed()) {
-				ModConfig.entityBoxes = !ModConfig.entityBoxes;
-				actionBar(client, "HitboxReveal entity boxes: " + (ModConfig.entityBoxes ? "§aON" : "§cOFF"));
-				ModConfig.save();
-			}
-			while (streamerKey.wasPressed()) {
-				// Silent on purpose: streamer mode hides the mod's messages.
-				ModConfig.styleStreamer = !ModConfig.styleStreamer;
-				ModConfig.save();
-			}
-			while (configKey.wasPressed()) {
-				if (client.currentScreen == null) {
-					client.setScreen(new com.lwkslick.hitboxreveal.client.gui.HitboxConfigScreen(null));
-				}
+			while (menuKey.wasPressed()) {
+				if (client.currentScreen == null) client.setScreen(new com.lwkslick.hitboxreveal.client.gui.QuickMenuScreen());
 			}
 
 			// ── Confirm landed hits ───────────────────────────────────────

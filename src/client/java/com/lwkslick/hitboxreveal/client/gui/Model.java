@@ -239,7 +239,7 @@ public final class Model {
 
         Tab general = new Tab("general", "General", "When hitboxes are revealed", false);
         general.group("reveal", "Reveal")
-                .add(new Bool("enabled", "Mod enabled", "Master switch. G toggles it in game."))
+                .add(new Bool("enabled", "Mod enabled", "Master switch. G toggles it in game, H opens the quick menu."))
                 .add(new Num("revealTicks", "Reveal time", "How long a box stays after your hit lands", 5, 2400, 5, Model::seconds).when(() -> !ModConfig.permanent))
                 .add(new Bool("permanent", "Never expire", "Keep revealed boxes until you leave the world"))
                 .add(new Bool("fadeOut", "Fade out", "Fade the box as the reveal ends").when(() -> !ModConfig.permanent))
@@ -254,7 +254,8 @@ public final class Model {
         general.group("other", "Other")
                 .add(new Bool("perServerProfiles", "Settings per server", "Each server remembers its own settings. Singleplayer uses your main settings."))
                 .add(new Bool("updateCheck", "Update notice", "Tell me once when a new version is out"))
-                .add(new Bool("styleStreamer", "Streamer mode", "Hides every box, the HUD label and the mod's messages. Has its own key."));
+                .add(new Choice("styleCompat", "Compatibility rendering", "Draw with vanilla render layers. Auto turns it on with Iris or VulkanMod.", "Auto", "Always", "Never"))
+                .add(new Bool("styleStreamer", "Streamer mode", "Hides every box, the HUD label and the mod's messages. Also in the quick menu (H)."));
         general.group("self", "Your own box")
                 .add(new Bool("selfReveal", "Show my box", "Your own box, in third person only"))
                 .add(new Bool("selfRevealPermanent", "Always show my box", "Not only after hits").when(() -> ModConfig.selfReveal));
@@ -305,6 +306,8 @@ public final class Model {
         tabs.add(boxes);
 
         Tab pvp = new Tab("pvp", "PvP cues", "Combat cues on revealed boxes. All start off.", false);
+        pvp.group("cueAll", "All cues")
+                .add(new Bool("cueMaster", "PvP cues", "Master switch for every cue below. Also in the quick menu (H)."));
         pvp.group("cueHits", "Your hits")
                 .add(new Bool("cueHitFlash", "Hit flash", "The box flashes when your hit lands"))
                 .add(new Color("cueColorFlash", "Flash color", null).when(() -> ModConfig.cueHitFlash))
@@ -350,7 +353,7 @@ public final class Model {
 
         Tab entities = new Tab("entities", "Entities", "Projectiles and other entity hitboxes", false);
         entities.group("filter", "Filter")
-                .add(new Bool("entityBoxes", "Entity boxes", "Master switch for every entity type below. Has its own key."))
+                .add(new Bool("entityBoxes", "Entity boxes", "Master switch for every entity type below. Also in the quick menu (H)."))
                 .add(new Bool("entityOnlyEnemy", "Hide my projectiles", "Your own arrows, pearls and so on get no box").when(() -> ModConfig.entityBoxes));
         String[][] ents = {
                 {"pearl", "Ender pearl", "Pearl"}, {"arrow", "Arrow", "Arrow"}, {"spectralArrow", "Spectral arrow", "SpectralArrow"},

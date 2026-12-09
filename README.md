@@ -11,7 +11,7 @@ A client-side Fabric mod for Minecraft 1.21.11 that reveals a player's hitbox wh
 
 Players hidden by invisibility or spectator mode are never revealed.
 
-Requires Fabric API. Mod Menu is optional: it adds a settings button to the mod list. Press B in game to open the settings.
+Requires Fabric API. Mod Menu is optional: it adds a settings button to the mod list. Two keys: G turns the mod on and off, H opens the quick menu (with a link to all settings). Works with Sodium, Iris and VulkanMod.
 
 ## For server owners
 
