@@ -74,6 +74,9 @@ public class HitboxRevealClient implements ClientModInitializer {
 	private static KeyBinding configKey;
 	private static KeyBinding friendKey, modeKey, entityKey, streamerKey;
 
+	/** Non-player entities within 64 blocks, gathered once per tick instead of once per frame. */
+	private static final List<net.minecraft.entity.Entity> nearbyEntities = new ArrayList<>();
+
 	/** When each revealed player's reveal started, for the fade-in and grow animations. */
 	private static final Map<UUID, Long> revealStart = new HashMap<>();
 	private static final long REVEAL_ANIM_MS = 220;
@@ -152,6 +155,11 @@ public class HitboxRevealClient implements ClientModInitializer {
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			PvpCues.tick(client);
+			nearbyEntities.clear();
+			if (client.world != null && client.player != null && (ModConfig.entityBoxes || ModConfig.mobBoxes)) {
+				Box near = client.player.getBoundingBox().expand(64);
+				nearbyEntities.addAll(client.world.getOtherEntities(client.player, near, e -> !(e instanceof PlayerEntity)));
+			}
 			while (toggleKey.wasPressed()) {
 				ModConfig.enabled = !ModConfig.enabled;
 				actionBar(client, "HitboxReveal: " + (ModConfig.enabled ? "§aON" : "§cOFF"));
@@ -363,10 +371,9 @@ public class HitboxRevealClient implements ClientModInitializer {
 			// Mob hitboxes (off by default)
 			boolean entitiesAllowed = !ServerLimits.has(ServerLimits.ENTITIES);
 			if (entitiesAllowed && ModConfig.mobBoxes && (ModConfig.mobHostile || ModConfig.mobPassive)) {
-				Vec3d mp = client.player.getEntityPos();
-				Box mb = new Box(mp.subtract(48, 48, 48), mp.add(48, 48, 48));
-				for (net.minecraft.entity.mob.MobEntity mob : client.world.getEntitiesByClass(net.minecraft.entity.mob.MobEntity.class, mb,
-						m -> !m.isRemoved() && !m.isInvisibleTo(client.player))) {
+				for (net.minecraft.entity.Entity ent : nearbyEntities) {
+					if (!(ent instanceof net.minecraft.entity.mob.MobEntity mob) || mob.isRemoved() || mob.isInvisibleTo(client.player)) continue;
+					if (mob.squaredDistanceTo(client.player) > 48 * 48) continue;
 					boolean hostile = mob instanceof net.minecraft.entity.mob.Monster;
 					if (hostile ? !ModConfig.mobHostile : !ModConfig.mobPassive) continue;
 					HitboxRenderer.renderEntityBox(context, mob, hostile ? ModConfig.mobColorHostile : ModConfig.mobColorPassive,
@@ -377,9 +384,8 @@ public class HitboxRevealClient implements ClientModInitializer {
 			// Entity hitboxes
 			boolean anyEntityEnabled = ModConfig.pearlEnabled || ModConfig.arrowEnabled || ModConfig.windChargeEnabled || ModConfig.tntMinecartEnabled || ModConfig.fireballEnabled || ModConfig.boatEnabled || ModConfig.spectralArrowEnabled || ModConfig.tridentEnabled || ModConfig.snowballEnabled || ModConfig.eggEnabled || ModConfig.potionEnabled || ModConfig.witherSkullEnabled || ModConfig.shulkerBulletEnabled || ModConfig.endCrystalEnabled || ModConfig.tntEnabled || ModConfig.fireworkEnabled || ModConfig.areaEffectCloudEnabled || ModConfig.evokerFangsEnabled || ModConfig.eyeOfEnderEnabled || ModConfig.fishingBobberEnabled;
 			if (entitiesAllowed && anyEntityEnabled && ModConfig.entityBoxes) {
-				Vec3d _ep = new Vec3d(client.player.getX(), client.player.getY(), client.player.getZ());
-				Box _eb = new Box(_ep.subtract(64,64,64), _ep.add(64,64,64));
-				for (net.minecraft.entity.Entity entity : client.world.getEntitiesByClass(net.minecraft.entity.Entity.class, _eb, e -> !e.isRemoved())) {
+				for (net.minecraft.entity.Entity entity : nearbyEntities) {
+				if (entity.isRemoved()) continue;
 				boolean incoming = ModConfig.cueIncoming && PvpCues.on() && PvpCues.isIncoming(client.player, entity);
 				if (entity instanceof net.minecraft.entity.projectile.ProjectileEntity proj) {
 					net.minecraft.entity.Entity owner = proj.getOwner();
@@ -451,6 +457,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 			pendingHits.clear();
 			PvpCues.clear();
 			revealStart.clear();
+			nearbyEntities.clear();
 		});
 
 		UpdateChecker.checkAsync();
