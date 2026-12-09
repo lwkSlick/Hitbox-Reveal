@@ -25,6 +25,7 @@ public class UpdateChecker {
             + "&game_versions=" + URLEncoder.encode("[\"" + MC_VERSION + "\"]", StandardCharsets.UTF_8);
 
     public static void checkAsync() {
+        if (!ModConfig.updateCheck) return;
         Thread thread = new Thread(() -> {
             try {
                 java.net.HttpURLConnection conn = (java.net.HttpURLConnection) URI.create(API_URL).toURL().openConnection();
@@ -51,7 +52,8 @@ public class UpdateChecker {
                     String v = el.getAsJsonObject().get("version_number").getAsString();
                     if (latest == null || compare(v, latest) > 0) latest = v;
                 }
-                if (latest != null && compare(latest, current) > 0) {
+                // Tell the player once per new version.
+                if (latest != null && compare(latest, current) > 0 && !latest.equals(ModConfig.lastNotifiedVersion)) {
                     scheduleMessage(current, latest);
                 }
             } catch (Exception ignored) {}
@@ -92,7 +94,12 @@ public class UpdateChecker {
                                 .append(Text.literal(" → ").formatted(Formatting.WHITE))
                                 .append(Text.literal("v" + latest + " ").formatted(Formatting.GREEN))
                                 .append(link);
-                        mc.execute(() -> { if (mc.player != null) mc.player.sendMessage(msg, false); });
+                        mc.execute(() -> {
+                            if (mc.player == null) return;
+                            mc.player.sendMessage(msg, false);
+                            ModConfig.lastNotifiedVersion = latest;
+                            ModConfig.save();
+                        });
                         return;
                     }
                 }

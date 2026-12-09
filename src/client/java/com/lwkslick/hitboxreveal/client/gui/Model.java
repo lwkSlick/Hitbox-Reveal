@@ -148,6 +148,7 @@ public final class Model {
         public final String sub;
         public final List<Group> groups = new ArrayList<>();
         public final boolean friends;
+        public boolean presets;
 
         Tab(String id, String title, String sub, boolean friends) {
             this.id = id;
@@ -160,7 +161,7 @@ public final class Model {
 
         public void reset() {
             for (Group g : groups) for (Opt o : g.opts) o.reset();
-            if (friends) ModConfig.friends = new ArrayList<>();
+            if (friends) { ModConfig.friends = new ArrayList<>(); ModConfig.pinnedColors = new java.util.HashMap<>(); }
         }
     }
 
@@ -180,6 +181,32 @@ public final class Model {
         try { return field(name).getBoolean(null); } catch (IllegalAccessException e) { return false; }
     }
 
+    public record Preset(String id, String name, String desc, java.util.Map<String, Object> values) {
+        public String title() { return tr("hitboxreveal.preset." + id, name); }
+        public String sub() { return tr("hitboxreveal.preset." + id + ".desc", desc); }
+    }
+
+    public static final List<Preset> PRESETS = List.of(
+            new Preset("default", "Default", "The look the mod ships with", lookDefaults()),
+            new Preset("minimal", "Minimal outline", "Thin white edges, no fill", java.util.Map.of(
+                    "outline", true, "cornerOnly", false, "lineWidth", 1.5f, "fillOpacity", 0f,
+                    "gradientEnabled", false, "pulse", false, "colorDefault", 0xFFE7E9EE)),
+            new Preset("bright", "Bright PvP", "Thick lines, yellow to red gradient, pink target", java.util.Map.of(
+                    "outline", true, "cornerOnly", false, "lineWidth", 3f, "fillOpacity", 0.3f, "gradientEnabled", true,
+                    "colorDefault", 0xFFFFFF00, "colorGradientTop", 0xFFFF4D4D, "closeColorEnabled", true, "colorClose", 0xFFFF4FD8)),
+            new Preset("corners", "Corners only", "Corner brackets and a light fill", java.util.Map.of(
+                    "outline", true, "cornerOnly", true, "cornerLength", 0.3f, "lineWidth", 3f, "fillOpacity", 0.1f,
+                    "gradientEnabled", false)));
+
+    private static java.util.Map<String, Object> lookDefaults() {
+        java.util.Map<String, Object> m = new java.util.HashMap<>();
+        for (String k : new String[]{"outline", "cornerOnly", "cornerLength", "lineWidth", "fillOpacity", "gradientEnabled",
+                "gradientFlip", "colorDefault", "colorGradientTop", "closeColorEnabled", "colorClose", "pulse", "pulseSpeed",
+                "eyeHeightBox", "lookVector"})
+            m.put(k, ModConfig.DEFAULTS.get(k));
+        return m;
+    }
+
     public static List<Tab> build() {
         List<Tab> tabs = new ArrayList<>();
 
@@ -189,13 +216,17 @@ public final class Model {
                 .add(new Num("revealTicks", "Reveal time", "How long a box stays after your hit lands", 5, 2400, 5, Model::seconds).when(() -> !ModConfig.permanent))
                 .add(new Bool("permanent", "Never expire", "Keep revealed boxes until you leave the world"))
                 .add(new Bool("fadeOut", "Fade out", "Fade the box as the reveal ends").when(() -> !ModConfig.permanent))
-                .add(new Bool("revealAll", "Reveal all players", "Show every visible player's box, no hit needed"));
+                .add(new Bool("revealAll", "Reveal all players", "Show every visible player's box, no hit needed"))
+                .add(new Bool("hudStatus", "Status on HUD", "Small corner label with on/off and the current mode"));
         general.group("solo", "Solo auto-reveal")
                 .add(new Bool("soloAutoReveal", "Solo auto-reveal", "Reveal players automatically when only a few are in sight"))
                 .add(new Num("soloAutoRange", "Range", "Never reaches past your render distance", 5, 300, 5, Model::blocks).when(() -> ModConfig.soloAutoReveal))
                 .add(new Num("soloAutoMaxPlayers", "Max players", "Turns off when more players than this are in sight", 1, 10, 1, Model::whole).when(() -> ModConfig.soloAutoReveal))
                 .add(new Num("soloAutoLinger", "Linger", "Keep boxes this long after a player leaves", 0, 200, 10, Model::seconds).when(() -> ModConfig.soloAutoReveal))
                 .add(new Bool("soloAutoActionBar", "Action bar messages", "Show when solo mode turns on and off").when(() -> ModConfig.soloAutoReveal));
+        general.group("other", "Other")
+                .add(new Bool("perServerProfiles", "Settings per server", "Each server remembers its own settings. Singleplayer uses your main settings."))
+                .add(new Bool("updateCheck", "Update notice", "Tell me once when a new version is out"));
         general.group("self", "Your own box")
                 .add(new Bool("selfReveal", "Show my box", "Your own box, in third person only"))
                 .add(new Bool("selfRevealPermanent", "Always show my box", "Not only after hits").when(() -> ModConfig.selfReveal));
@@ -222,6 +253,7 @@ public final class Model {
                 .add(new Bool("pulse", "Pulse", "Box brightness breathes in and out"))
                 .add(new Num("pulseSpeed", "Pulse speed", null, 0.2, 5, 0.1, Model::times).when(() -> ModConfig.pulse))
                 .add(new Bool("eyeHeightBox", "Eye-height line", "Mark where the player's eyes are"))
+                .add(new Bool("distanceLabel", "Distance label", "Distance above revealed players, green when in reach"))
                 .add(new Bool("lookVector", "Look vector", "Arrow showing where the player is looking"))
                 .add(new Num("lookVectorLength", "Arrow length", null, 0.5, 10, 0.5, Model::blocks).when(() -> ModConfig.lookVector))
                 .add(new Num("lookVectorWidth", "Arrow width", null, 0.5, 8, 0.5, Model::px).when(() -> ModConfig.lookVector));
@@ -233,7 +265,8 @@ public final class Model {
 
         Tab entities = new Tab("entities", "Entities", "Projectiles and other entity hitboxes", false);
         entities.group("filter", "Filter")
-                .add(new Bool("entityOnlyEnemy", "Hide my projectiles", "Your own arrows, pearls and so on get no box"));
+                .add(new Bool("entityBoxes", "Entity boxes", "Master switch for every entity type below. Has its own key."))
+                .add(new Bool("entityOnlyEnemy", "Hide my projectiles", "Your own arrows, pearls and so on get no box").when(() -> ModConfig.entityBoxes));
         String[][] ents = {
                 {"pearl", "Ender pearl", "Pearl"}, {"arrow", "Arrow", "Arrow"}, {"spectralArrow", "Spectral arrow", "SpectralArrow"},
                 {"trident", "Trident", "Trident"}, {"windCharge", "Wind charge", "WindCharge"}, {"fireball", "Fireball", "Fireball"},
@@ -250,6 +283,7 @@ public final class Model {
             Group g = new Group("entity." + key, e[1], true);
             Bool enabled = new Bool(on, "Show box", null);
             Color c = new Color(color, "Color", null);
+            enabled.when(() -> ModConfig.entityBoxes);
             g.add(enabled)
                     .add(c.when(() -> b(on)))
                     .add(new Num(size, "Size", null, 0.25, 3, 0.25, Model::times).when(() -> b(on)))
@@ -261,7 +295,16 @@ public final class Model {
         }
         tabs.add(entities);
 
-        tabs.add(new Tab("friends", "Friends", "Players who are never revealed", true));
+        Tab friends = new Tab("friends", "Friends", "Friends and players with their own color", true);
+        friends.group("friendRules", "Friends")
+                .add(new Choice("friendsMode", "Friends are", "Hidden: never boxed. Own color: boxed in their own color.", "Hidden", "Own color"))
+                .add(new Color("colorFriend", "Friend color", null).when(() -> ModConfig.friendsMode == 1))
+                .add(new Bool("friendsIncludeTeam", "Teammates are friends", "Players on your scoreboard team count as friends"));
+        tabs.add(friends);
+
+        Tab presets = new Tab("presets", "Presets", "Start from a look, or share yours with a code", false);
+        presets.presets = true;
+        tabs.add(presets);
         return tabs;
     }
 }

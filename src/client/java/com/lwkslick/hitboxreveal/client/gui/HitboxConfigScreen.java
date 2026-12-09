@@ -36,6 +36,8 @@ public class HitboxConfigScreen extends Screen {
     private Num dragging;
     private int dragX0, dragX1;
     private long resetAllArmed;
+    private String shareStatus = "";
+    private long shareStatusUntil;
     private final String version = FabricLoader.getInstance().getModContainer("hitboxreveal")
             .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("");
 
@@ -53,9 +55,11 @@ public class HitboxConfigScreen extends Screen {
     private int contentTop() { return 46; }
     private int controlW() { return Math.min(120, (mainX1() - mainX0()) * 9 / 20); }
 
-    private enum Kind { TITLE, HEADER, OPT, FRIEND, FRIEND_ADD, EMPTY }
+    private enum Kind { TITLE, HEADER, OPT, FRIEND, FRIEND_ADD, PINNED, PRESET, SHARE, EMPTY }
 
-    private record Item(Kind kind, int y, int h, Group group, Opt opt, String text) {}
+    private record Item(Kind kind, int y, int h, Group group, Opt opt, String text, Model.Preset preset) {
+        Item(Kind kind, int y, int h, Group group, Opt opt, String text) { this(kind, y, h, group, opt, text, null); }
+    }
 
     private record Card(int y0, int y1) {}
 
@@ -92,43 +96,68 @@ public class HitboxConfigScreen extends Screen {
                 y += GAP;
             }
             if (!any) { items.add(new Item(Kind.EMPTY, y, 20, null, null, Model.tr("hitboxreveal.search.none", "No settings match your search"))); y += 20; }
-        } else if (tab.friends) {
-            items.add(new Item(Kind.TITLE, y, 14, null, null, Model.tr("hitboxreveal.group.friends", "Friends list")));
-            y += 14;
-            int c0 = y;
-            items.add(new Item(Kind.FRIEND_ADD, y, ROW + 4, null, null, null));
-            y += ROW + 4;
-            for (String name : ModConfig.friends) { items.add(new Item(Kind.FRIEND, y, ROW, null, null, name)); y += ROW; }
-            if (ModConfig.friends.isEmpty()) { items.add(new Item(Kind.EMPTY, y, ROW, null, null, Model.tr("hitboxreveal.friends.empty", "No friends yet. Friends never get a box."))); y += ROW; }
-            cards.add(new Card(c0, y));
-            y += GAP;
         } else {
-            boolean inCollapsibleRun = false;
-            int runStart = 0;
-            for (Group g : tab.groups) {
-                if (g.collapsible) {
-                    if (!inCollapsibleRun) {
-                        items.add(new Item(Kind.TITLE, y, 14, null, null, Model.tr("hitboxreveal.group.entityTypes", "Entity types")));
-                        y += 14;
-                        runStart = y;
-                        inCollapsibleRun = true;
-                    }
-                    items.add(new Item(Kind.HEADER, y, ROW, g, null, g.title));
-                    y += ROW;
-                    if (!g.collapsed) for (Opt o : g.opts) { items.add(new Item(Kind.OPT, y, ROW, g, o, o.label)); y += ROW; }
-                    continue;
-                }
-                if (inCollapsibleRun) { cards.add(new Card(runStart, y)); y += GAP; inCollapsibleRun = false; }
-                items.add(new Item(Kind.TITLE, y, 14, g, null, g.title));
+            y = layoutGroups(tab, y);
+            if (tab.friends) {
+                items.add(new Item(Kind.TITLE, y, 14, null, null, Model.tr("hitboxreveal.group.friendList", "Friends and pinned players")));
                 y += 14;
                 int c0 = y;
-                for (Opt o : g.opts) { items.add(new Item(Kind.OPT, y, ROW, g, o, o.label)); y += ROW; }
+                items.add(new Item(Kind.FRIEND_ADD, y, ROW + 4, null, null, null));
+                y += ROW + 4;
+                for (String name : ModConfig.friends) { items.add(new Item(Kind.FRIEND, y, ROW, null, null, name)); y += ROW; }
+                for (String name : new java.util.TreeSet<>(ModConfig.pinnedColors.keySet())) { items.add(new Item(Kind.PINNED, y, ROW, null, null, name)); y += ROW; }
+                if (ModConfig.friends.isEmpty() && ModConfig.pinnedColors.isEmpty()) {
+                    items.add(new Item(Kind.EMPTY, y, ROW, null, null, Model.tr("hitboxreveal.friends.empty", "Type a name, then Friend or Pin color")));
+                    y += ROW;
+                }
                 cards.add(new Card(c0, y));
                 y += GAP;
             }
-            if (inCollapsibleRun) { cards.add(new Card(runStart, y)); y += GAP; }
+            if (tab.presets) {
+                items.add(new Item(Kind.TITLE, y, 14, null, null, Model.tr("hitboxreveal.group.presets", "Presets")));
+                y += 14;
+                int c0 = y;
+                for (Model.Preset p : Model.PRESETS) { items.add(new Item(Kind.PRESET, y, ROW + 6, null, null, p.title(), p)); y += ROW + 6; }
+                cards.add(new Card(c0, y));
+                y += GAP;
+                items.add(new Item(Kind.TITLE, y, 14, null, null, Model.tr("hitboxreveal.group.share", "Share code")));
+                y += 14;
+                c0 = y;
+                items.add(new Item(Kind.SHARE, y, ROW + 6, null, null, null));
+                y += ROW + 6;
+                cards.add(new Card(c0, y));
+                y += GAP;
+            }
         }
         contentHeight = y + (int) scroll - contentTop();
+    }
+
+    private int layoutGroups(Tab t, int y) {
+        boolean inCollapsibleRun = false;
+        int runStart = 0;
+        for (Group g : t.groups) {
+            if (g.collapsible) {
+                if (!inCollapsibleRun) {
+                    items.add(new Item(Kind.TITLE, y, 14, null, null, Model.tr("hitboxreveal.group.entityTypes", "Entity types")));
+                    y += 14;
+                    runStart = y;
+                    inCollapsibleRun = true;
+                }
+                items.add(new Item(Kind.HEADER, y, ROW, g, null, g.title));
+                y += ROW;
+                if (!g.collapsed) for (Opt o : g.opts) { items.add(new Item(Kind.OPT, y, ROW, g, o, o.label)); y += ROW; }
+                continue;
+            }
+            if (inCollapsibleRun) { cards.add(new Card(runStart, y)); y += GAP; inCollapsibleRun = false; }
+            items.add(new Item(Kind.TITLE, y, 14, g, null, g.title));
+            y += 14;
+            int c0 = y;
+            for (Opt o : g.opts) { items.add(new Item(Kind.OPT, y, ROW, g, o, o.label)); y += ROW; }
+            cards.add(new Card(c0, y));
+            y += GAP;
+        }
+        if (inCollapsibleRun) { cards.add(new Card(runStart, y)); y += GAP; }
+        return y;
     }
 
     private void clampScroll() {
@@ -293,14 +322,43 @@ public class HitboxConfigScreen extends Screen {
                     if (hover && mx < cx && !o.desc.isEmpty()) tip = o;
                 }
                 case FRIEND_ADD -> {
-                    int fx1 = x1 - 60;
+                    int fx1 = x1 - 104;
                     ctx.fill(x0 + 8, it.y + 4, fx1, it.y + it.h - 4, 0xFF0B0C0F);
                     outline(ctx, x0 + 8, it.y + 4, fx1, it.y + it.h - 4, friendField.isFocused() ? ACCENT : 0xFF23262D);
                     friendField.setX(x0 + 13); friendField.setY(it.y + 9); friendField.setWidth(fx1 - x0 - 18);
-                    boolean bh = in(x1 - 54, it.y + 4, x1 - 8, it.y + it.h - 4);
-                    ctx.fill(x1 - 54, it.y + 4, x1 - 8, it.y + it.h - 4, bh ? 0xFFFFFFFF : INK);
-                    String add = Model.tr("hitboxreveal.friends.add", "Add");
-                    ctx.drawText(textRenderer, add, x1 - 31 - textRenderer.getWidth(add) / 2, it.y + 9, 0xFF0B0C0F, false);
+                    button(ctx, x1 - 100, it.y + 4, x1 - 56, it.y + it.h - 4, Model.tr("hitboxreveal.friends.add", "Friend"), true);
+                    button(ctx, x1 - 52, it.y + 4, x1 - 8, it.y + it.h - 4, Model.tr("hitboxreveal.friends.pin", "Pin color"), false);
+                }
+                case PINNED -> {
+                    if (hover) ctx.fill(x0 + 1, it.y, x1 - 1, it.y + it.h, CARD_HOVER);
+                    ctx.fill(x0 + 1, it.y, x1 - 1, it.y + 1, LINE);
+                    Integer pc = ModConfig.pinnedColors.get(it.text);
+                    ctx.fill(x0 + 8, it.y + 7, x0 + 16, it.y + 15, 0xFF000000 | (pc == null ? 0 : pc));
+                    ctx.drawText(textRenderer, it.text, x0 + 22, it.y + 7, INK, false);
+                    String rm = Model.tr("hitboxreveal.friends.remove", "Remove");
+                    int rw = textRenderer.getWidth(rm);
+                    ctx.drawText(textRenderer, rm, x1 - 10 - rw, it.y + 7, in(x1 - 14 - rw, it.y, x1, it.y + it.h) ? 0xFFFF6A6A : MUTE, false);
+                    int n = Math.min(Color.SWATCHES.length, Math.max(1, (cw - rw - 10) / 11));
+                    int sx = x1 - 20 - rw - n * 11;
+                    for (int i = 0; i < n; i++) {
+                        int col = Color.SWATCHES[i], x = sx + i * 11;
+                        if (pc != null && (pc & 0xFFFFFF) == (col & 0xFFFFFF)) ctx.fill(x - 1, it.y + 5, x + 10, it.y + 16, INK);
+                        ctx.fill(x, it.y + 6, x + 9, it.y + 15, 0xFF000000 | col);
+                    }
+                }
+                case PRESET -> {
+                    if (hover) ctx.fill(x0 + 1, it.y, x1 - 1, it.y + it.h, CARD_HOVER);
+                    if (!isFirstInCard(it)) ctx.fill(x0 + 1, it.y, x1 - 1, it.y + 1, LINE);
+                    ctx.drawText(textRenderer, it.text, x0 + 8, it.y + 5, INK, false);
+                    ctx.drawText(textRenderer, textRenderer.trimToWidth(it.preset.sub(), Math.max(10, x1 - x0 - 70)), x0 + 8, it.y + 16, MUTE, false);
+                    button(ctx, x1 - 52, it.y + 6, x1 - 8, it.y + it.h - 6, Model.tr("hitboxreveal.preset.apply", "Apply"), false);
+                }
+                case SHARE -> {
+                    boolean showStatus = System.currentTimeMillis() < shareStatusUntil;
+                    String label = showStatus ? shareStatus : Model.tr("hitboxreveal.share.hint", "Copy your look, or paste a friend's");
+                    ctx.drawText(textRenderer, textRenderer.trimToWidth(label, Math.max(10, x1 - x0 - 150)), x0 + 8, it.y + 10, showStatus ? INK : MUTE, false);
+                    button(ctx, x1 - 140, it.y + 6, x1 - 76, it.y + it.h - 6, Model.tr("hitboxreveal.share.copy", "Copy code"), true);
+                    button(ctx, x1 - 72, it.y + 6, x1 - 8, it.y + it.h - 6, Model.tr("hitboxreveal.share.paste", "Paste code"), false);
                 }
                 case FRIEND -> {
                     if (hover) ctx.fill(x0 + 1, it.y, x1 - 1, it.y + it.h, CARD_HOVER);
@@ -361,6 +419,14 @@ public class HitboxConfigScreen extends Screen {
                 ctx.drawText(textRenderer, s, x + (segW - textRenderer.getWidth(s)) / 2, cy - 4, !on ? DIM : sel ? INK : MUTE, false);
             }
         }
+    }
+
+    private void button(DrawContext ctx, int x0, int y0, int x1, int y1, String label, boolean primary) {
+        boolean h = in(x0, y0, x1, y1);
+        if (primary) ctx.fill(x0, y0, x1, y1, h ? 0xFFFFFFFF : INK);
+        else { ctx.fill(x0, y0, x1, y1, h ? 0xFF1F2228 : 0xFF16181D); outline(ctx, x0, y0, x1, y1, 0xFF2A2D34); }
+        String t = textRenderer.trimToWidth(label, x1 - x0 - 4);
+        ctx.drawText(textRenderer, t, (x0 + x1 - textRenderer.getWidth(t)) / 2, (y0 + y1) / 2 - 4, primary ? 0xFF0B0C0F : INK, false);
     }
 
     static void toggle(DrawContext ctx, int x, int y, boolean value, boolean enabled) {
@@ -442,10 +508,47 @@ public class HitboxConfigScreen extends Screen {
                     return false;
                 }
                 case FRIEND_ADD -> {
-                    if (mx >= x1 - 54) {
-                        String name = friendField.getText().trim();
-                        if (!name.isEmpty() && !ModConfig.friends.contains(name)) ModConfig.friends.add(name);
+                    String name = friendField.getText().trim();
+                    if (name.isEmpty()) return false;
+                    if (mx >= x1 - 100 && mx < x1 - 56) {
+                        if (!ModConfig.friends.contains(name)) ModConfig.friends.add(name);
                         friendField.setText("");
+                        return true;
+                    }
+                    if (mx >= x1 - 52 && mx < x1 - 8) {
+                        ModConfig.pinnedColors.putIfAbsent(name, 0xFFFF4FD8);
+                        friendField.setText("");
+                        return true;
+                    }
+                    return false;
+                }
+                case PINNED -> {
+                    String rm = Model.tr("hitboxreveal.friends.remove", "Remove");
+                    int rw = textRenderer.getWidth(rm);
+                    if (mx >= x1 - 14 - rw) { ModConfig.pinnedColors.remove(it.text); return true; }
+                    int n = Math.min(Color.SWATCHES.length, Math.max(1, (cw - rw - 10) / 11));
+                    int sx = x1 - 20 - rw - n * 11;
+                    for (int i = 0; i < n; i++) {
+                        int x = sx + i * 11;
+                        if (mx >= x - 1 && mx < x + 10) { ModConfig.pinnedColors.put(it.text, 0xFF000000 | Color.SWATCHES[i]); return true; }
+                    }
+                    return false;
+                }
+                case PRESET -> {
+                    if (mx >= x1 - 52) { ModConfig.applyPreset(it.preset.values()); status(Model.tr("hitboxreveal.preset.applied", "Applied: ") + it.text); return true; }
+                    return false;
+                }
+                case SHARE -> {
+                    if (client == null) return false;
+                    if (mx >= x1 - 140 && mx < x1 - 76) {
+                        client.keyboard.setClipboard(ModConfig.exportCode());
+                        status(Model.tr("hitboxreveal.share.copied", "Code copied to your clipboard"));
+                        return true;
+                    }
+                    if (mx >= x1 - 72 && mx < x1 - 8) {
+                        boolean ok = ModConfig.importCode(client.keyboard.getClipboard());
+                        status(ok ? Model.tr("hitboxreveal.share.pasted", "Look applied from the code")
+                                  : Model.tr("hitboxreveal.share.invalid", "Clipboard has no Hitbox Reveal code"));
                         return true;
                     }
                     return false;
@@ -455,6 +558,11 @@ public class HitboxConfigScreen extends Screen {
             }
         }
         return false;
+    }
+
+    private void status(String msg) {
+        shareStatus = msg;
+        shareStatusUntil = System.currentTimeMillis() + 4000;
     }
 
     private boolean clickOpt(Opt o, int cx, int y, int cw) {

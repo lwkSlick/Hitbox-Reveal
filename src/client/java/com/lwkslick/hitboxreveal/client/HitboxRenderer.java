@@ -338,4 +338,36 @@ public class HitboxRenderer {
 
         matrices.pop();
     }
+
+    /** Distance from your eyes to the nearest point of the target's box, drawn above their name. Green when in reach. */
+    public static void renderDistanceLabel(WorldRenderContext context, PlayerEntity target, float alpha) {
+        VertexConsumerProvider consumers = context.consumers();
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (consumers == null || client.player == null) return;
+        MatrixStack matrices = context.matrices();
+        Vec3d cam = client.gameRenderer.getCamera().getCameraPos();
+        float tickProgress = client.getRenderTickCounter().getTickProgress(false);
+        Vec3d pos = target.getLerpedPos(tickProgress);
+
+        Vec3d eye = client.player.getEyePos();
+        Box bb = target.getBoundingBox();
+        double nx = Math.max(bb.minX, Math.min(eye.x, bb.maxX));
+        double ny = Math.max(bb.minY, Math.min(eye.y, bb.maxY));
+        double nz = Math.max(bb.minZ, Math.min(eye.z, bb.maxZ));
+        double dist = eye.distanceTo(new Vec3d(nx, ny, nz));
+        boolean inReach = dist <= client.player.getEntityInteractionRange();
+        String text = String.format("%.1f m", dist);
+        int a = Math.max(0x20, Math.round(alpha * 255)) << 24;
+        int color = a | (inReach ? 0x4FD1A5 : 0xFF6A6A);
+
+        matrices.push();
+        matrices.translate(pos.x - cam.x, pos.y + target.getHeight() + 0.75 - cam.y, pos.z - cam.z);
+        matrices.multiply(client.gameRenderer.getCamera().getRotation());
+        matrices.scale(0.025f, -0.025f, 0.025f);
+        Matrix4f mat = matrices.peek().getPositionMatrix();
+        net.minecraft.client.font.TextRenderer tr = client.textRenderer;
+        tr.draw(text, -tr.getWidth(text) / 2f, 0, color, false, mat, consumers,
+                net.minecraft.client.font.TextRenderer.TextLayerType.NORMAL, 0x40000000, 0xF000F0);
+        matrices.pop();
+    }
 }

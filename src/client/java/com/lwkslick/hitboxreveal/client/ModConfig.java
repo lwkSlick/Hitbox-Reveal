@@ -144,9 +144,25 @@ public class ModConfig {
     public static int     soloAutoLinger        = 40;
     public static boolean soloAutoActionBar     = true;
 
+    // 1.1.0: friends, profiles, HUD, keys, updates
+    public static int     friendsMode           = 0;      // 0 = hidden, 1 = own color
+    public static int     colorFriend           = 0xFF4FD1A5;
+    public static boolean friendsIncludeTeam    = false;
+    public static java.util.Map<String, Integer> pinnedColors = new java.util.HashMap<>();
+    public static boolean perServerProfiles     = false;
+    public static boolean distanceLabel         = false;
+    public static boolean hudStatus             = false;
+    public static boolean entityBoxes           = true;
+    public static boolean updateCheck           = true;
+    public static String  lastNotifiedVersion   = "";
+
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path CONFIG_PATH =
+    private static final Path DEFAULT_PATH =
             FabricLoader.getInstance().getConfigDir().resolve("hitboxreveal.json");
+    private static final Path PROFILE_DIR =
+            FabricLoader.getInstance().getConfigDir().resolve("hitboxreveal-servers");
+    private static Path CONFIG_PATH = DEFAULT_PATH;
+    private static String activeServer = null;
 
     // Internal data class for serialization
     private static class Data {
@@ -201,6 +217,10 @@ public class ModConfig {
         float   soloAutoRange;
         int     soloAutoLinger;
         boolean soloAutoActionBar;
+        int friendsMode; int colorFriend; boolean friendsIncludeTeam;
+        java.util.Map<String, Integer> pinnedColors;
+        boolean perServerProfiles; boolean distanceLabel; boolean hudStatus; boolean entityBoxes;
+        boolean updateCheck; String lastNotifiedVersion;
 
         // Start from the current values, so a setting missing from an older
         // config file keeps its default instead of loading as false/0.
@@ -321,132 +341,235 @@ public class ModConfig {
             soloAutoRange = ModConfig.soloAutoRange;
             soloAutoLinger = ModConfig.soloAutoLinger;
             soloAutoActionBar = ModConfig.soloAutoActionBar;
+            friendsMode = ModConfig.friendsMode;
+            colorFriend = ModConfig.colorFriend;
+            friendsIncludeTeam = ModConfig.friendsIncludeTeam;
+            pinnedColors = new java.util.HashMap<>(ModConfig.pinnedColors);
+            perServerProfiles = ModConfig.perServerProfiles;
+            distanceLabel = ModConfig.distanceLabel;
+            hudStatus = ModConfig.hudStatus;
+            entityBoxes = ModConfig.entityBoxes;
+            updateCheck = ModConfig.updateCheck;
+            lastNotifiedVersion = ModConfig.lastNotifiedVersion;
         }
     }
 
     public static void load() {
-        File file = CONFIG_PATH.toFile();
+        load(DEFAULT_PATH);
+    }
+
+    private static void load(Path path) {
+        CONFIG_PATH = path;
+        File file = path.toFile();
         if (!file.exists()) { save(); return; }
         try (Reader r = new FileReader(file)) {
             Data d = GSON.fromJson(r, Data.class);
-            if (d == null) return;
-            enabled      = d.enabled;
-            colorDefault = d.colorDefault;
-            colorClose   = d.colorClose;
-            revealTicks  = d.revealTicks > 0 ? d.revealTicks : 60;
-            outline      = d.outline;
-            lineWidth    = d.lineWidth;
-            fillOpacity  = d.fillOpacity;
-            permanent         = d.permanent;
-            eyeHeightBox      = d.eyeHeightBox;
-            lookVector        = d.lookVector;
-            colorGradientTop  = d.colorGradientTop != 0 ? d.colorGradientTop : 0xFF00FFFF;
-            lookVectorLength  = d.lookVectorLength != 0 ? d.lookVectorLength : 2.0f;
-            lookVectorWidth   = d.lookVectorWidth  != 0 ? d.lookVectorWidth  : 2.0f;
-            closeColorEnabled = d.closeColorEnabled;
-            gradientEnabled      = d.gradientEnabled;
-            perStateGradient     = d.perStateGradient;
-            colorGradientTopClose = d.colorGradientTopClose != 0 ? d.colorGradientTopClose : 0xFF00FFFF;
-            fadeOut              = d.fadeOut;
-            pulse                = d.pulse;
-            pulseSpeed           = d.pulseSpeed != 0 ? d.pulseSpeed : 1.0f;
-            cornerOnly           = d.cornerOnly;
-            cornerLength         = d.cornerLength != 0 ? d.cornerLength : 0.25f;
-            selfReveal           = d.selfReveal;
-            selfRevealPermanent  = d.selfRevealPermanent;
-            entityOnlyEnemy       = d.entityOnlyEnemy;
-            pearlEnabled          = d.pearlEnabled;
-            colorPearl            = d.colorPearl != 0 ? d.colorPearl : 0xFF00FF00;
-            pearlSizeMulti        = d.pearlSizeMulti != 0 ? d.pearlSizeMulti : 1.0f;
-            pearlOutlineOnly      = d.pearlOutlineOnly;
-            arrowEnabled          = d.arrowEnabled;
-            colorArrow            = d.colorArrow != 0 ? d.colorArrow : 0xFFFF0000;
-            arrowSizeMulti        = d.arrowSizeMulti != 0 ? d.arrowSizeMulti : 1.0f;
-            arrowOutlineOnly      = d.arrowOutlineOnly;
-            windChargeEnabled     = d.windChargeEnabled;
-            colorWindCharge       = d.colorWindCharge != 0 ? d.colorWindCharge : 0xFF00CCFF;
-            windChargesSizeMulti  = d.windChargesSizeMulti != 0 ? d.windChargesSizeMulti : 1.0f;
-            windChargeOutlineOnly = d.windChargeOutlineOnly;
-            tntMinecartEnabled    = d.tntMinecartEnabled;
-            colorTntMinecart      = d.colorTntMinecart != 0 ? d.colorTntMinecart : 0xFFFF6600;
-            tntMinecartSizeMulti  = d.tntMinecartSizeMulti != 0 ? d.tntMinecartSizeMulti : 1.0f;
-            tntMinecartOutlineOnly = d.tntMinecartOutlineOnly;
-            fireballEnabled       = d.fireballEnabled;
-            colorFireball         = d.colorFireball != 0 ? d.colorFireball : 0xFFFF4400;
-            fireballSizeMulti     = d.fireballSizeMulti != 0 ? d.fireballSizeMulti : 1.0f;
-            fireballOutlineOnly   = d.fireballOutlineOnly;
-            gradientFlip          = d.gradientFlip;
-            playerSizePreset    = d.playerSizePreset;
-            playerSizeMin       = d.playerSizeMin != 0 ? d.playerSizeMin : 0.6f;
-            playerSizeMax       = d.playerSizeMax != 0 ? d.playerSizeMax : 1.5f;
-            boatEnabled         = d.boatEnabled;
-            colorBoat           = d.colorBoat != 0 ? d.colorBoat : 0xFF8B4513;
-            boatSizeMulti       = d.boatSizeMulti != 0 ? d.boatSizeMulti : 1.0f;
-            boatOutlineOnly     = d.boatOutlineOnly;
-            spectralArrowEnabled     = d.spectralArrowEnabled;
-            colorSpectralArrow       = d.colorSpectralArrow != 0 ? d.colorSpectralArrow : 0xFFFFFF00;
-            spectralArrowSizeMulti   = d.spectralArrowSizeMulti != 0 ? d.spectralArrowSizeMulti : 1.0f;
-            spectralArrowOutlineOnly = d.spectralArrowOutlineOnly;
-            tridentEnabled           = d.tridentEnabled;
-            colorTrident             = d.colorTrident != 0 ? d.colorTrident : 0xFF00AAFF;
-            tridentSizeMulti         = d.tridentSizeMulti != 0 ? d.tridentSizeMulti : 1.0f;
-            tridentOutlineOnly       = d.tridentOutlineOnly;
-            snowballEnabled          = d.snowballEnabled;
-            colorSnowball            = d.colorSnowball != 0 ? d.colorSnowball : 0xFFAAFFFF;
-            snowballSizeMulti        = d.snowballSizeMulti != 0 ? d.snowballSizeMulti : 1.0f;
-            snowballOutlineOnly      = d.snowballOutlineOnly;
-            eggEnabled               = d.eggEnabled;
-            colorEgg                 = d.colorEgg != 0 ? d.colorEgg : 0xFFFFF0AA;
-            eggSizeMulti             = d.eggSizeMulti != 0 ? d.eggSizeMulti : 1.0f;
-            eggOutlineOnly           = d.eggOutlineOnly;
-            potionEnabled            = d.potionEnabled;
-            colorPotion              = d.colorPotion != 0 ? d.colorPotion : 0xFFAA00FF;
-            potionSizeMulti          = d.potionSizeMulti != 0 ? d.potionSizeMulti : 1.0f;
-            potionOutlineOnly        = d.potionOutlineOnly;
-            witherSkullEnabled       = d.witherSkullEnabled;
-            colorWitherSkull         = d.colorWitherSkull != 0 ? d.colorWitherSkull : 0xFF444444;
-            witherSkullSizeMulti     = d.witherSkullSizeMulti != 0 ? d.witherSkullSizeMulti : 1.0f;
-            witherSkullOutlineOnly   = d.witherSkullOutlineOnly;
-            shulkerBulletEnabled     = d.shulkerBulletEnabled;
-            colorShulkerBullet       = d.colorShulkerBullet != 0 ? d.colorShulkerBullet : 0xFFFF88FF;
-            shulkerBulletSizeMulti   = d.shulkerBulletSizeMulti != 0 ? d.shulkerBulletSizeMulti : 1.0f;
-            shulkerBulletOutlineOnly = d.shulkerBulletOutlineOnly;
-            endCrystalEnabled        = d.endCrystalEnabled;
-            colorEndCrystal          = d.colorEndCrystal != 0 ? d.colorEndCrystal : 0xFFFF0088;
-            endCrystalSizeMulti      = d.endCrystalSizeMulti != 0 ? d.endCrystalSizeMulti : 1.0f;
-            endCrystalOutlineOnly    = d.endCrystalOutlineOnly;
-            tntEnabled               = d.tntEnabled;
-            colorTnt                 = d.colorTnt != 0 ? d.colorTnt : 0xFFFF2200;
-            tntSizeMulti             = d.tntSizeMulti != 0 ? d.tntSizeMulti : 1.0f;
-            tntOutlineOnly           = d.tntOutlineOnly;
-            fireworkEnabled          = d.fireworkEnabled;
-            colorFirework            = d.colorFirework != 0 ? d.colorFirework : 0xFFFF88AA;
-            fireworkSizeMulti        = d.fireworkSizeMulti != 0 ? d.fireworkSizeMulti : 1.0f;
-            fireworkOutlineOnly      = d.fireworkOutlineOnly;
-            areaEffectCloudEnabled   = d.areaEffectCloudEnabled;
-            colorAreaEffectCloud     = d.colorAreaEffectCloud != 0 ? d.colorAreaEffectCloud : 0xFFCCAAFF;
-            areaEffectCloudSizeMulti = d.areaEffectCloudSizeMulti != 0 ? d.areaEffectCloudSizeMulti : 1.0f;
-            areaEffectCloudOutlineOnly = d.areaEffectCloudOutlineOnly;
-            evokerFangsEnabled       = d.evokerFangsEnabled;
-            colorEvokerFangs         = d.colorEvokerFangs != 0 ? d.colorEvokerFangs : 0xFFFF4400;
-            evokerFangsSizeMulti     = d.evokerFangsSizeMulti != 0 ? d.evokerFangsSizeMulti : 1.0f;
-            evokerFangsOutlineOnly   = d.evokerFangsOutlineOnly;
-            eyeOfEnderEnabled        = d.eyeOfEnderEnabled;
-            colorEyeOfEnder          = d.colorEyeOfEnder != 0 ? d.colorEyeOfEnder : 0xFF00FF88;
-            eyeOfEnderSizeMulti      = d.eyeOfEnderSizeMulti != 0 ? d.eyeOfEnderSizeMulti : 1.0f;
-            eyeOfEnderOutlineOnly    = d.eyeOfEnderOutlineOnly;
-            fishingBobberEnabled     = d.fishingBobberEnabled;
-            colorFishingBobber       = d.colorFishingBobber != 0 ? d.colorFishingBobber : 0xFF88CCFF;
-            fishingBobberSizeMulti   = d.fishingBobberSizeMulti != 0 ? d.fishingBobberSizeMulti : 1.0f;
-            fishingBobberOutlineOnly = d.fishingBobberOutlineOnly; revealAll           = d.revealAll;
-            soloAutoMaxPlayers  = d.soloAutoMaxPlayers != 0 ? d.soloAutoMaxPlayers : 1;
-            friends             = d.friends != null ? d.friends : new java.util.ArrayList<>();
-            soloAutoReveal               = d.soloAutoReveal;
-            soloAutoRange                = d.soloAutoRange != 0 ? d.soloAutoRange : 150.0f;
-            soloAutoLinger               = d.soloAutoLinger != 0 ? d.soloAutoLinger : 40;
-            soloAutoActionBar            = d.soloAutoActionBar;
+            if (d != null) apply(d);
         } catch (Exception e) {
             e.printStackTrace();
+        }
+    }
+
+    private static void apply(Data d) {
+        enabled      = d.enabled;
+        colorDefault = d.colorDefault;
+        colorClose   = d.colorClose;
+        revealTicks  = d.revealTicks > 0 ? d.revealTicks : 60;
+        outline      = d.outline;
+        lineWidth    = d.lineWidth;
+        fillOpacity  = d.fillOpacity;
+        permanent         = d.permanent;
+        eyeHeightBox      = d.eyeHeightBox;
+        lookVector        = d.lookVector;
+        colorGradientTop  = d.colorGradientTop != 0 ? d.colorGradientTop : 0xFF00FFFF;
+        lookVectorLength  = d.lookVectorLength != 0 ? d.lookVectorLength : 2.0f;
+        lookVectorWidth   = d.lookVectorWidth  != 0 ? d.lookVectorWidth  : 2.0f;
+        closeColorEnabled = d.closeColorEnabled;
+        gradientEnabled      = d.gradientEnabled;
+        perStateGradient     = d.perStateGradient;
+        colorGradientTopClose = d.colorGradientTopClose != 0 ? d.colorGradientTopClose : 0xFF00FFFF;
+        fadeOut              = d.fadeOut;
+        pulse                = d.pulse;
+        pulseSpeed           = d.pulseSpeed != 0 ? d.pulseSpeed : 1.0f;
+        cornerOnly           = d.cornerOnly;
+        cornerLength         = d.cornerLength != 0 ? d.cornerLength : 0.25f;
+        selfReveal           = d.selfReveal;
+        selfRevealPermanent  = d.selfRevealPermanent;
+        entityOnlyEnemy       = d.entityOnlyEnemy;
+        pearlEnabled          = d.pearlEnabled;
+        colorPearl            = d.colorPearl != 0 ? d.colorPearl : 0xFF00FF00;
+        pearlSizeMulti        = d.pearlSizeMulti != 0 ? d.pearlSizeMulti : 1.0f;
+        pearlOutlineOnly      = d.pearlOutlineOnly;
+        arrowEnabled          = d.arrowEnabled;
+        colorArrow            = d.colorArrow != 0 ? d.colorArrow : 0xFFFF0000;
+        arrowSizeMulti        = d.arrowSizeMulti != 0 ? d.arrowSizeMulti : 1.0f;
+        arrowOutlineOnly      = d.arrowOutlineOnly;
+        windChargeEnabled     = d.windChargeEnabled;
+        colorWindCharge       = d.colorWindCharge != 0 ? d.colorWindCharge : 0xFF00CCFF;
+        windChargesSizeMulti  = d.windChargesSizeMulti != 0 ? d.windChargesSizeMulti : 1.0f;
+        windChargeOutlineOnly = d.windChargeOutlineOnly;
+        tntMinecartEnabled    = d.tntMinecartEnabled;
+        colorTntMinecart      = d.colorTntMinecart != 0 ? d.colorTntMinecart : 0xFFFF6600;
+        tntMinecartSizeMulti  = d.tntMinecartSizeMulti != 0 ? d.tntMinecartSizeMulti : 1.0f;
+        tntMinecartOutlineOnly = d.tntMinecartOutlineOnly;
+        fireballEnabled       = d.fireballEnabled;
+        colorFireball         = d.colorFireball != 0 ? d.colorFireball : 0xFFFF4400;
+        fireballSizeMulti     = d.fireballSizeMulti != 0 ? d.fireballSizeMulti : 1.0f;
+        fireballOutlineOnly   = d.fireballOutlineOnly;
+        gradientFlip          = d.gradientFlip;
+        playerSizePreset    = d.playerSizePreset;
+        playerSizeMin       = d.playerSizeMin != 0 ? d.playerSizeMin : 0.6f;
+        playerSizeMax       = d.playerSizeMax != 0 ? d.playerSizeMax : 1.5f;
+        boatEnabled         = d.boatEnabled;
+        colorBoat           = d.colorBoat != 0 ? d.colorBoat : 0xFF8B4513;
+        boatSizeMulti       = d.boatSizeMulti != 0 ? d.boatSizeMulti : 1.0f;
+        boatOutlineOnly     = d.boatOutlineOnly;
+        spectralArrowEnabled     = d.spectralArrowEnabled;
+        colorSpectralArrow       = d.colorSpectralArrow != 0 ? d.colorSpectralArrow : 0xFFFFFF00;
+        spectralArrowSizeMulti   = d.spectralArrowSizeMulti != 0 ? d.spectralArrowSizeMulti : 1.0f;
+        spectralArrowOutlineOnly = d.spectralArrowOutlineOnly;
+        tridentEnabled           = d.tridentEnabled;
+        colorTrident             = d.colorTrident != 0 ? d.colorTrident : 0xFF00AAFF;
+        tridentSizeMulti         = d.tridentSizeMulti != 0 ? d.tridentSizeMulti : 1.0f;
+        tridentOutlineOnly       = d.tridentOutlineOnly;
+        snowballEnabled          = d.snowballEnabled;
+        colorSnowball            = d.colorSnowball != 0 ? d.colorSnowball : 0xFFAAFFFF;
+        snowballSizeMulti        = d.snowballSizeMulti != 0 ? d.snowballSizeMulti : 1.0f;
+        snowballOutlineOnly      = d.snowballOutlineOnly;
+        eggEnabled               = d.eggEnabled;
+        colorEgg                 = d.colorEgg != 0 ? d.colorEgg : 0xFFFFF0AA;
+        eggSizeMulti             = d.eggSizeMulti != 0 ? d.eggSizeMulti : 1.0f;
+        eggOutlineOnly           = d.eggOutlineOnly;
+        potionEnabled            = d.potionEnabled;
+        colorPotion              = d.colorPotion != 0 ? d.colorPotion : 0xFFAA00FF;
+        potionSizeMulti          = d.potionSizeMulti != 0 ? d.potionSizeMulti : 1.0f;
+        potionOutlineOnly        = d.potionOutlineOnly;
+        witherSkullEnabled       = d.witherSkullEnabled;
+        colorWitherSkull         = d.colorWitherSkull != 0 ? d.colorWitherSkull : 0xFF444444;
+        witherSkullSizeMulti     = d.witherSkullSizeMulti != 0 ? d.witherSkullSizeMulti : 1.0f;
+        witherSkullOutlineOnly   = d.witherSkullOutlineOnly;
+        shulkerBulletEnabled     = d.shulkerBulletEnabled;
+        colorShulkerBullet       = d.colorShulkerBullet != 0 ? d.colorShulkerBullet : 0xFFFF88FF;
+        shulkerBulletSizeMulti   = d.shulkerBulletSizeMulti != 0 ? d.shulkerBulletSizeMulti : 1.0f;
+        shulkerBulletOutlineOnly = d.shulkerBulletOutlineOnly;
+        endCrystalEnabled        = d.endCrystalEnabled;
+        colorEndCrystal          = d.colorEndCrystal != 0 ? d.colorEndCrystal : 0xFFFF0088;
+        endCrystalSizeMulti      = d.endCrystalSizeMulti != 0 ? d.endCrystalSizeMulti : 1.0f;
+        endCrystalOutlineOnly    = d.endCrystalOutlineOnly;
+        tntEnabled               = d.tntEnabled;
+        colorTnt                 = d.colorTnt != 0 ? d.colorTnt : 0xFFFF2200;
+        tntSizeMulti             = d.tntSizeMulti != 0 ? d.tntSizeMulti : 1.0f;
+        tntOutlineOnly           = d.tntOutlineOnly;
+        fireworkEnabled          = d.fireworkEnabled;
+        colorFirework            = d.colorFirework != 0 ? d.colorFirework : 0xFFFF88AA;
+        fireworkSizeMulti        = d.fireworkSizeMulti != 0 ? d.fireworkSizeMulti : 1.0f;
+        fireworkOutlineOnly      = d.fireworkOutlineOnly;
+        areaEffectCloudEnabled   = d.areaEffectCloudEnabled;
+        colorAreaEffectCloud     = d.colorAreaEffectCloud != 0 ? d.colorAreaEffectCloud : 0xFFCCAAFF;
+        areaEffectCloudSizeMulti = d.areaEffectCloudSizeMulti != 0 ? d.areaEffectCloudSizeMulti : 1.0f;
+        areaEffectCloudOutlineOnly = d.areaEffectCloudOutlineOnly;
+        evokerFangsEnabled       = d.evokerFangsEnabled;
+        colorEvokerFangs         = d.colorEvokerFangs != 0 ? d.colorEvokerFangs : 0xFFFF4400;
+        evokerFangsSizeMulti     = d.evokerFangsSizeMulti != 0 ? d.evokerFangsSizeMulti : 1.0f;
+        evokerFangsOutlineOnly   = d.evokerFangsOutlineOnly;
+        eyeOfEnderEnabled        = d.eyeOfEnderEnabled;
+        colorEyeOfEnder          = d.colorEyeOfEnder != 0 ? d.colorEyeOfEnder : 0xFF00FF88;
+        eyeOfEnderSizeMulti      = d.eyeOfEnderSizeMulti != 0 ? d.eyeOfEnderSizeMulti : 1.0f;
+        eyeOfEnderOutlineOnly    = d.eyeOfEnderOutlineOnly;
+        fishingBobberEnabled     = d.fishingBobberEnabled;
+        colorFishingBobber       = d.colorFishingBobber != 0 ? d.colorFishingBobber : 0xFF88CCFF;
+        fishingBobberSizeMulti   = d.fishingBobberSizeMulti != 0 ? d.fishingBobberSizeMulti : 1.0f;
+        fishingBobberOutlineOnly = d.fishingBobberOutlineOnly; revealAll           = d.revealAll;
+        soloAutoMaxPlayers  = d.soloAutoMaxPlayers != 0 ? d.soloAutoMaxPlayers : 1;
+        friends             = d.friends != null ? d.friends : new java.util.ArrayList<>();
+        soloAutoReveal               = d.soloAutoReveal;
+        soloAutoRange                = d.soloAutoRange != 0 ? d.soloAutoRange : 150.0f;
+        soloAutoLinger               = d.soloAutoLinger != 0 ? d.soloAutoLinger : 40;
+        soloAutoActionBar            = d.soloAutoActionBar;
+        friendsMode         = d.friendsMode;
+        colorFriend         = d.colorFriend;
+        friendsIncludeTeam  = d.friendsIncludeTeam;
+        pinnedColors        = d.pinnedColors != null ? new java.util.HashMap<>(d.pinnedColors) : new java.util.HashMap<>();
+        perServerProfiles   = d.perServerProfiles;
+        distanceLabel       = d.distanceLabel;
+        hudStatus           = d.hudStatus;
+        entityBoxes         = d.entityBoxes;
+        updateCheck         = d.updateCheck;
+        lastNotifiedVersion = d.lastNotifiedVersion != null ? d.lastNotifiedVersion : "";
+    }
+
+    // ── Per-server profiles ──────────────────────────────────────────────
+
+    /** Called on join. With profiles on, switches to this server's settings file (a copy of the current settings the first time). */
+    public static void onJoinServer(String address) {
+        if (address == null || !perServerProfiles) return;
+        save();
+        activeServer = address;
+        Path p = PROFILE_DIR.resolve(address.toLowerCase().replaceAll("[^a-z0-9._-]", "_") + ".json");
+        try { java.nio.file.Files.createDirectories(PROFILE_DIR); } catch (IOException ignored) {}
+        if (p.toFile().exists()) load(p); else { CONFIG_PATH = p; save(); }
+        perServerProfiles = true;
+    }
+
+    /** Called on leave: back to the main settings file. */
+    public static void onLeaveServer() {
+        if (activeServer == null) return;
+        save();
+        activeServer = null;
+        load(DEFAULT_PATH);
+    }
+
+    public static String activeServer() { return activeServer; }
+
+    // ── Share codes ──────────────────────────────────────────────────────
+
+    private static final String CODE_PREFIX = "HR1:";
+
+    /** The current look and behavior as a short code. Friends, pinned players and profiles are left out. */
+    public static String exportCode() {
+        com.google.gson.JsonObject o = new Gson().toJsonTree(new Data()).getAsJsonObject();
+        for (String k : new String[]{"friends", "pinnedColors", "lastNotifiedVersion", "perServerProfiles", "updateCheck"}) o.remove(k);
+        byte[] raw = o.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.DeflaterOutputStream z = new java.util.zip.DeflaterOutputStream(bos)) { z.write(raw); } catch (IOException e) { return ""; }
+        return CODE_PREFIX + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bos.toByteArray());
+    }
+
+    /** Applies a share code. Returns false if the code is not valid. */
+    public static boolean importCode(String code) {
+        if (code == null) return false;
+        code = code.trim();
+        if (!code.startsWith(CODE_PREFIX)) return false;
+        try {
+            byte[] packed = java.util.Base64.getUrlDecoder().decode(code.substring(CODE_PREFIX.length()));
+            String json;
+            try (java.util.zip.InflaterInputStream z = new java.util.zip.InflaterInputStream(new java.io.ByteArrayInputStream(packed))) {
+                json = new String(z.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+            Data d = GSON.fromJson(json, Data.class);
+            if (d == null) return false;
+            d.friends = new java.util.ArrayList<>(friends);
+            d.pinnedColors = new java.util.HashMap<>(pinnedColors);
+            d.lastNotifiedVersion = lastNotifiedVersion;
+            d.perServerProfiles = perServerProfiles;
+            d.updateCheck = updateCheck;
+            apply(d);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Applies a named set of values on top of the current settings. */
+    public static void applyPreset(java.util.Map<String, Object> values) {
+        for (var e : values.entrySet()) {
+            try {
+                java.lang.reflect.Field f = ModConfig.class.getField(e.getKey());
+                Object v = e.getValue();
+                if (f.getType() == float.class && v instanceof Number n) f.setFloat(null, n.floatValue());
+                else if (f.getType() == int.class && v instanceof Number n) f.setInt(null, n.intValue());
+                else f.set(null, v);
+            } catch (ReflectiveOperationException ignored) {}
         }
     }
 
