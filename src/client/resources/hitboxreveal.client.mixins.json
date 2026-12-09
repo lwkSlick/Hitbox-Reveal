@@ -4,8 +4,7 @@
 	"package": "com.lwkslick.hitboxreveal.client.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"client": [
-		"ClientPlayNetworkHandlerMixin",
-		"EntityMixin"
+		"ClientPlayNetworkHandlerMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

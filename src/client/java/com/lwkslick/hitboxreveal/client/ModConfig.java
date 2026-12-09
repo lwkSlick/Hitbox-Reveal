@@ -429,11 +429,16 @@ public class ModConfig {
         CONFIG_PATH = path;
         File file = path.toFile();
         if (!file.exists()) { save(); return; }
-        try (Reader r = new FileReader(file)) {
+        try (Reader r = java.nio.file.Files.newBufferedReader(path, java.nio.charset.StandardCharsets.UTF_8)) {
             Data d = GSON.fromJson(r, Data.class);
             if (d != null) apply(d);
         } catch (Exception e) {
-            e.printStackTrace();
+            // Keep the broken file next to it instead of letting the next save overwrite it with defaults.
+            System.err.println("[HitboxReveal] Could not read " + path + ", keeping a copy as .broken: " + e);
+            try {
+                java.nio.file.Files.copy(path, path.resolveSibling(path.getFileName() + ".broken"),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException ignored) {}
         }
     }
 
@@ -551,7 +556,7 @@ public class ModConfig {
         friends             = d.friends != null ? d.friends : new java.util.ArrayList<>();
         soloAutoReveal               = d.soloAutoReveal;
         soloAutoRange                = d.soloAutoRange != 0 ? d.soloAutoRange : 150.0f;
-        soloAutoLinger               = d.soloAutoLinger != 0 ? d.soloAutoLinger : 40;
+        soloAutoLinger               = d.soloAutoLinger; // 0 is a real choice (no linger); a missing key keeps the default
         soloAutoActionBar            = d.soloAutoActionBar;
         friendsMode         = d.friendsMode;
         colorFriend         = d.colorFriend;
@@ -570,6 +575,77 @@ public class ModConfig {
                 try { f.set(null, GSON.fromJson(v, f.getType())); } catch (Exception ignored) {}
             }
         }
+        sanitize();
+    }
+
+    /** Keeps every number inside the range the settings screen allows, so a hand-edited file or share code can't break rendering. */
+    static void sanitize() {
+        revealTicks        = clamp(revealTicks, 5, 2400);
+        soloAutoRange      = clamp(soloAutoRange, 5, 300);
+        soloAutoMaxPlayers = clamp(soloAutoMaxPlayers, 1, 10);
+        soloAutoLinger     = clamp(soloAutoLinger, 0, 200);
+        lineWidth          = clamp(lineWidth, 0.5f, 8);
+        fillOpacity        = clamp(fillOpacity, 0, 1);
+        cornerLength       = clamp(cornerLength, 0.05f, 1);
+        pulseSpeed         = clamp(pulseSpeed, 0.2f, 5);
+        lookVectorLength   = clamp(lookVectorLength, 0.5f, 10);
+        lookVectorWidth    = clamp(lookVectorWidth, 0.5f, 8);
+        playerSizePreset   = clamp(playerSizePreset, 0, 2);
+        playerSizeMin      = clamp(playerSizeMin, 0.1f, 1);
+        playerSizeMax      = clamp(playerSizeMax, 1, 3);
+        friendsMode        = clamp(friendsMode, 0, 1);
+        styleTheme         = clamp(styleTheme, 0, 4);
+        styleThemeSpeed    = clamp(styleThemeSpeed, 0.2f, 4);
+        styleLine          = clamp(styleLine, 0, 3);
+        styleFillTop       = clamp(styleFillTop, 0, 1);
+        styleFillSide      = clamp(styleFillSide, 0, 1);
+        styleFillBottom    = clamp(styleFillBottom, 0, 1);
+        styleFadeStart     = clamp(styleFadeStart, 4, 128);
+        styleFadeEnd       = clamp(styleFadeEnd, 8, 256);
+        styleRevealAnim    = clamp(styleRevealAnim, 0, 2);
+        styleCompat        = clamp(styleCompat, 0, 2);
+        cueAttackerTicks   = clamp(cueAttackerTicks, 20, 200);
+        for (java.lang.reflect.Field f : ModConfig.class.getFields()) {
+            if (f.getType() != float.class || !f.getName().endsWith("SizeMulti")) continue;
+            try { f.setFloat(null, clamp(f.getFloat(null), 0.25f, 3)); } catch (IllegalAccessException ignored) {}
+        }
+        if (friends == null) friends = new java.util.ArrayList<>();
+        if (pinnedColors == null) pinnedColors = new java.util.HashMap<>();
+        if (styleQuickHidden == null) styleQuickHidden = new java.util.ArrayList<>();
+    }
+
+    private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
+    private static float clamp(float v, float lo, float hi) { return Float.isNaN(v) ? lo : Math.max(lo, Math.min(hi, v)); }
+
+    /** True when at least one entity type has its box turned on. */
+    public static boolean anyEntityEnabled() {
+        return pearlEnabled || arrowEnabled || windChargeEnabled || tntMinecartEnabled || fireballEnabled || boatEnabled
+                || spectralArrowEnabled || tridentEnabled || snowballEnabled || eggEnabled || potionEnabled || witherSkullEnabled
+                || shulkerBulletEnabled || endCrystalEnabled || tntEnabled || fireworkEnabled || areaEffectCloudEnabled
+                || evokerFangsEnabled || eyeOfEnderEnabled || fishingBobberEnabled;
+    }
+
+    // ── Friends (names match whatever their case) ───────────────────────
+
+    public static boolean isFriendName(String name) {
+        for (String f : friends) if (f.equalsIgnoreCase(name)) return true;
+        return false;
+    }
+
+    /** Adds the name, or removes it (in any case) when it's already a friend. Returns true when it's a friend now. */
+    public static boolean toggleFriend(String name) {
+        if (friends.removeIf(f -> f.equalsIgnoreCase(name))) return false;
+        friends.add(name);
+        return true;
+    }
+
+    /** Pinned color for this name, matching whatever its case, or null. */
+    public static Integer pinnedColor(String name) {
+        if (pinnedColors.isEmpty()) return null;
+        Integer c = pinnedColors.get(name);
+        if (c != null) return c;
+        for (var e : pinnedColors.entrySet()) if (e.getKey().equalsIgnoreCase(name)) return e.getValue();
+        return null;
     }
 
     /** Settings saved by name: public static fields starting with "cue", "style" or "mob". */
@@ -592,8 +668,14 @@ public class ModConfig {
         activeServer = address;
         Path p = PROFILE_DIR.resolve(address.toLowerCase().replaceAll("[^a-z0-9._-]", "_") + ".json");
         try { java.nio.file.Files.createDirectories(PROFILE_DIR); } catch (IOException ignored) {}
-        if (p.toFile().exists()) load(p); else { CONFIG_PATH = p; save(); }
+        java.util.List<String> keepFriends = new java.util.ArrayList<>(friends);
+        java.util.Map<String, Integer> keepPinned = new java.util.HashMap<>(pinnedColors);
+        if (p.toFile().exists()) load(p); else CONFIG_PATH = p;
+        // Friends and pinned players are about people, not servers: they follow you everywhere.
+        friends = keepFriends;
+        pinnedColors = keepPinned;
         perServerProfiles = true;
+        save();
     }
 
     /** Called on leave: back to the main settings file. */
@@ -601,7 +683,12 @@ public class ModConfig {
         if (activeServer == null) return;
         save();
         activeServer = null;
+        java.util.List<String> keepFriends = new java.util.ArrayList<>(friends);
+        java.util.Map<String, Integer> keepPinned = new java.util.HashMap<>(pinnedColors);
         load(DEFAULT_PATH);
+        friends = keepFriends;
+        pinnedColors = keepPinned;
+        save();
     }
 
     public static String activeServer() { return activeServer; }
@@ -659,10 +746,22 @@ public class ModConfig {
         }
     }
 
+    /** Writes to a temporary file first and then swaps it in, so a crash mid-save can't leave a half-written config. */
     public static void save() {
         Data d = new Data();
-        try (Writer w = new FileWriter(CONFIG_PATH.toFile())) {
-            GSON.toJson(d, w);
+        Path target = CONFIG_PATH;
+        Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
+        try {
+            java.nio.file.Files.createDirectories(target.getParent());
+            try (Writer w = java.nio.file.Files.newBufferedWriter(tmp, java.nio.charset.StandardCharsets.UTF_8)) {
+                GSON.toJson(d, w);
+            }
+            try {
+                java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (Exception e) {
             e.printStackTrace();
         }

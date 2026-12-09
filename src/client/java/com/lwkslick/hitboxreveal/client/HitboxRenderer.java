@@ -28,17 +28,55 @@ public class HitboxRenderer {
             RenderSetup.builder(FILL_PIPELINE).translucent().build()
     );
 
-    private static final boolean SHADER_OR_VULKAN_MOD =
-            net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris")
-            || net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("vulkanmod");
+    private static final boolean VULKAN_MOD = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("vulkanmod");
+    private static final boolean IRIS = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris");
+
+    // ── Draw passes ──────────────────────────────────────────────────────
+    // The world draw runs once per pass, so all fills go out in one batch, then all lines, then all labels.
+    // Switching render layer for every box would flush a batch each time.
+    public static final int PASS_ALL = -1, PASS_FILL = 0, PASS_LINES = 1, PASS_LABELS = 2;
+    public static int pass = PASS_ALL;
+    private static boolean fills()  { return pass == PASS_ALL || pass == PASS_FILL; }
+    private static boolean lines()  { return pass == PASS_ALL || pass == PASS_LINES; }
+    private static boolean labels() { return pass == PASS_ALL || pass == PASS_LABELS; }
+
+    /** Time of this frame, shared by every pass so animated colors match between fill and outline. */
+    public static long frameMs = System.currentTimeMillis();
+    private static boolean compatThisFrame = false;
+
+    /** Called once per frame before the passes. */
+    public static void beginFrame() {
+        frameMs = System.currentTimeMillis();
+        compatThisFrame = ModConfig.styleCompat == 1 || (ModConfig.styleCompat == 0 && (VULKAN_MOD || irisShadersOn()));
+    }
+
+    private static java.lang.reflect.Method irisInUse;
+    private static Object irisApi;
+    private static boolean irisLookupFailed = false;
+
+    /** True when Iris is installed and a shader pack is actually running. Without a pack Iris draws like vanilla. */
+    private static boolean irisShadersOn() {
+        if (!IRIS) return false;
+        if (irisLookupFailed) return true; // can't ask: play safe
+        try {
+            if (irisInUse == null) {
+                Class<?> api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
+                irisApi = api.getMethod("getInstance").invoke(null);
+                irisInUse = api.getMethod("isShaderPackInUse");
+            }
+            return (Boolean) irisInUse.invoke(irisApi);
+        } catch (Throwable t) {
+            irisLookupFailed = true;
+            return true;
+        }
+    }
 
     /**
-     * Box faces. The default layer is our own see-through pipeline (no depth write). Iris and VulkanMod only know
-     * vanilla pipelines, so with them (or when chosen) faces go through vanilla's debug quads layer instead.
+     * Box faces. The default layer is our own see-through pipeline (no depth write). Iris shader packs and VulkanMod
+     * only know vanilla pipelines, so with them (or when chosen) faces go through vanilla's debug quads layer instead.
      */
     private static RenderLayer fillLayer() {
-        boolean compat = ModConfig.styleCompat == 1 || (ModConfig.styleCompat == 0 && SHADER_OR_VULKAN_MOD);
-        return compat ? RenderLayers.debugQuads() : FILL_LAYER;
+        return compatThisFrame ? RenderLayers.debugQuads() : FILL_LAYER;
     }
 
     public static void renderBox(WorldRenderContext context, PlayerEntity target, int argbColor, float alpha) {
@@ -48,7 +86,7 @@ public class HitboxRenderer {
     /** @param fillLevel 0..1 to fill only the bottom part of the box (hit-frame drain), or -1 for a normal fill. */
     public static void renderBox(WorldRenderContext context, PlayerEntity target, int argbColor, float alpha, float fillLevel) {
         VertexConsumerProvider consumers = context.consumers();
-        if (consumers == null) return;
+        if (consumers == null || !(fills() || lines())) return;
 
         MinecraftClient client = MinecraftClient.getInstance();
         MatrixStack matrices = context.matrices();
@@ -111,7 +149,7 @@ public class HitboxRenderer {
         // Fill (with the hit-frame drain it covers only the bottom part, and is a bit stronger so it reads)
         float fillTop = fillLevel >= 0 ? (float) (box.minY + (box.maxY - box.minY) * fillLevel) : (float) box.maxY;
         float fillA = fillLevel >= 0 ? Math.max(fa, 0.35f * alpha) : fa;
-        if (fillTop > box.minY + 0.001) {
+        if (fills() && fillTop > box.minY + 0.001) {
             VertexConsumer fill = null;
             for (Direction dir : Direction.values()) {
                 float faceA = fillLevel >= 0 ? fillA : faceAlpha(dir, alpha);
@@ -128,6 +166,8 @@ public class HitboxRenderer {
                         cr, cg, cb, faceA);
             }
         }
+
+        if (!lines()) { matrices.pop(); return; }
 
         // Outline, in the chosen line style
         if (ModConfig.outline) {
@@ -321,7 +361,7 @@ public class HitboxRenderer {
 
     public static void renderEntityBox(WorldRenderContext context, net.minecraft.entity.Entity entity, int argbColor, float sizeMulti, boolean outlineOnly, float alpha) {
         VertexConsumerProvider consumers = context.consumers();
-        if (consumers == null) return;
+        if (consumers == null || (outlineOnly ? !lines() : !(fills() || lines()))) return;
 
         MinecraftClient client = MinecraftClient.getInstance();
         MatrixStack matrices = context.matrices();
@@ -354,7 +394,7 @@ public class HitboxRenderer {
         alpha *= distanceFade(edist);
         if (alpha <= 0.01f) { matrices.pop(); return; }
 
-        if (!outlineOnly) {
+        if (!outlineOnly && fills()) {
             float fa = ModConfig.fillOpacity * alpha;
             int topArgb = ModConfig.gradientEnabled ? ModConfig.colorGradientTop : argbColor;
             int bottomArgbRaw = argbColor;
@@ -375,8 +415,10 @@ public class HitboxRenderer {
             }
         }
 
-        VertexConsumer buf = consumers.getBuffer(RenderLayers.LINES);
-        styledOutline(buf, mat, box, r, g, b, r, g, b, alpha, entityLw, false);
+        if (lines()) {
+            VertexConsumer buf = consumers.getBuffer(RenderLayers.LINES);
+            styledOutline(buf, mat, box, r, g, b, r, g, b, alpha, entityLw, false);
+        }
 
         matrices.pop();
     }
@@ -384,7 +426,7 @@ public class HitboxRenderer {
     /** Distance from your eyes to the nearest point of the target's box, drawn above their name. Green when in reach. */
     public static void renderDistanceLabel(WorldRenderContext context, PlayerEntity target, float alpha) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null) return;
+        if (client.player == null || !labels()) return;
         double dist = PvpCues.boxDistance(client.player, target);
         boolean inReach = dist <= client.player.getEntityInteractionRange();
         renderLabel(context, target, String.format("%.1f m", dist), inReach ? 0x4FD1A5 : 0xFF6A6A, alpha, 0.75);
@@ -394,7 +436,7 @@ public class HitboxRenderer {
     public static void renderLabel(WorldRenderContext context, PlayerEntity target, String text, int rgb, float alpha, double above) {
         VertexConsumerProvider consumers = context.consumers();
         MinecraftClient client = MinecraftClient.getInstance();
-        if (consumers == null || client.player == null) return;
+        if (consumers == null || client.player == null || !labels()) return;
         MatrixStack matrices = context.matrices();
         Vec3d cam = client.gameRenderer.getCamera().getCameraPos();
         float tickProgress = client.getRenderTickCounter().getTickProgress(false);
@@ -416,7 +458,7 @@ public class HitboxRenderer {
     /** Outline of a box in world coordinates (hit ghosts). */
     public static void renderWorldBoxOutline(WorldRenderContext context, Box world, int argb, float alpha) {
         VertexConsumerProvider consumers = context.consumers();
-        if (consumers == null || alpha <= 0.01f) return;
+        if (consumers == null || alpha <= 0.01f || !lines()) return;
         MinecraftClient client = MinecraftClient.getInstance();
         Vec3d cam = client.gameRenderer.getCamera().getCameraPos();
         Box box = world.offset(-cam.x, -cam.y, -cam.z);
@@ -436,7 +478,7 @@ public class HitboxRenderer {
     /** A small burst of lines at a world point (crit and sprint-hit sparks). {@code age} runs 0..1. */
     public static void renderSpark(WorldRenderContext context, Vec3d world, int argb, float age) {
         VertexConsumerProvider consumers = context.consumers();
-        if (consumers == null) return;
+        if (consumers == null || !lines()) return;
         MinecraftClient client = MinecraftClient.getInstance();
         Vec3d cam = client.gameRenderer.getCamera().getCameraPos();
         Vec3d c = world.subtract(cam);

@@ -111,8 +111,7 @@ public final class PvpCues {
         if (HitboxRevealClient.isHidden(p, client)) return;
         if (ModConfig.friendsMode == 0 && HitboxRevealClient.isFriend(p, client)) return;
         if (!client.player.canSee(p)) return;
-        int now = HitboxRevealClient.revealedPlayers.getOrDefault(p.getUuid(), 0);
-        HitboxRevealClient.revealedPlayers.put(p.getUuid(), Math.max(now, ModConfig.cueAttackerTicks));
+        HitboxRevealClient.revealFor(p.getUuid(), ModConfig.cueAttackerTicks);
     }
 
     static void tick(MinecraftClient client) {

@@ -254,7 +254,7 @@ public final class Model {
         general.group("other", "Other")
                 .add(new Bool("perServerProfiles", "Settings per server", "Each server remembers its own settings. Singleplayer uses your main settings."))
                 .add(new Bool("updateCheck", "Update notice", "Tell me once when a new version is out"))
-                .add(new Choice("styleCompat", "Compatibility rendering", "Draw with vanilla render layers. Auto turns it on with Iris or VulkanMod.", "Auto", "Always", "Never"))
+                .add(new Choice("styleCompat", "Compatibility rendering", "Draw with vanilla render layers. Auto turns it on with an Iris shader pack or VulkanMod.", "Auto", "Always", "Never"))
                 .add(new Bool("styleStreamer", "Streamer mode", "Hides every box, the HUD label and the mod's messages. Also in the quick menu (H)."));
         general.group("self", "Your own box")
                 .add(new Bool("selfReveal", "Show my box", "Your own box, in third person only"))

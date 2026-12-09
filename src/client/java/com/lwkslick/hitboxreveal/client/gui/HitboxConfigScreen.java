@@ -514,7 +514,7 @@ public class HitboxConfigScreen extends Screen {
                     String name = friendField.getText().trim();
                     if (name.isEmpty()) return false;
                     if (mx >= x1 - 100 && mx < x1 - 56) {
-                        if (!ModConfig.friends.contains(name)) ModConfig.friends.add(name);
+                        if (!ModConfig.isFriendName(name)) ModConfig.friends.add(name);
                         friendField.setText("");
                         return true;
                     }

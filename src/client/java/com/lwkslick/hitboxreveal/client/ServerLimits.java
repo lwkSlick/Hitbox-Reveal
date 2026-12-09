@@ -32,7 +32,7 @@ public final class ServerLimits {
     public static boolean has(int bit) { return bit != 0 && (flags & bit) != 0; }
     public static boolean any() { return flags != 0; }
     public static int flags() { return flags; }
-    static void clear() { flags = 0; }
+    public static void clear() { flags = 0; }
 
     public record LimitsPayload(int flags) implements CustomPayload {
         public static final CustomPayload.Id<LimitsPayload> ID = new CustomPayload.Id<>(Identifier.of("hitboxreveal", "limits"));

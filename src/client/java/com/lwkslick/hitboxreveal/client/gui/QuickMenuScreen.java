@@ -49,8 +49,7 @@ public class QuickMenuScreen extends Screen {
         rows.add(toggle("enabled", t("enabled", "Mod"), ServerLimits.MOD));
         rows.add(new Row("mode", t("mode", "Mode"),
                 () -> ModConfig.revealAll ? t("mode.all", "Reveal all") : ModConfig.soloAutoReveal ? t("mode.solo", "Solo") : t("mode.hit", "On hit"),
-                () -> true, HitboxRevealClient::cycleMode,
-                ModConfig.revealAll ? ServerLimits.REVEAL_ALL : ModConfig.soloAutoReveal ? ServerLimits.SOLO : 0));
+                () -> true, HitboxRevealClient::cycleMode, 0)); // cycling skips modes the server turned off
         rows.add(toggle("cueMaster", t("cues", "PvP cues"), ServerLimits.CUES));
         rows.add(toggle("entityBoxes", t("entities", "Entity boxes"), ServerLimits.ENTITIES));
         rows.add(toggle("styleStreamer", t("streamer", "Streamer mode"), 0));
@@ -73,10 +72,10 @@ public class QuickMenuScreen extends Screen {
         PlayerEntity p = editing ? null : target();
         if (p != null) {
             String name = p.getName().getString();
-            boolean friend = ModConfig.friends.contains(name);
+            boolean friend = ModConfig.isFriendName(name);
             out.add(new Row("friend", t("friend", "Friend") + ": " + name,
                     () -> friend ? t("friend.remove", "Remove") : t("friend.add", "Add"), () -> friend,
-                    () -> { if (!ModConfig.friends.remove(name)) ModConfig.friends.add(name); }, 0));
+                    () -> ModConfig.toggleFriend(name), 0));
         }
         return out;
     }
