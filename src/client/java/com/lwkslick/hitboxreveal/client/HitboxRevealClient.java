@@ -54,6 +54,22 @@ public class HitboxRevealClient implements ClientModInitializer {
 	public static final Set<UUID> revealAllTargets = new HashSet<>();
 	private static int soloAutoLingerTimer = 0;
 
+	// Attacks sent to the server that have not been confirmed as landed yet (target UUID -> ticks left to confirm)
+	private static final Map<UUID, Integer> pendingHits = new HashMap<>();
+	private static final int HIT_CONFIRM_WINDOW = 8;
+
+	/** True when vanilla would not let you see this player, so the mod must not reveal them either. */
+	public static boolean isHidden(PlayerEntity p, MinecraftClient client) {
+		if (client.player == null || p == client.player) return false;
+		return p.isSpectator() || p.isInvisibleTo(client.player);
+	}
+
+	/** Solo auto-reveal never reaches past render distance. */
+	private static double soloRange(MinecraftClient client) {
+		double renderBlocks = client.options.getClampedViewDistance() * 16.0;
+		return Math.min(ModConfig.soloAutoRange, renderBlocks);
+	}
+
 	private static KeyBinding toggleKey;
 	private static KeyBinding configKey;
 
@@ -74,10 +90,9 @@ public class HitboxRevealClient implements ClientModInitializer {
 			if (!ModConfig.enabled) return ActionResult.PASS;
 			if (entity instanceof PlayerEntity target) {
 				if (ModConfig.friends.contains(target.getName().getString())) return ActionResult.PASS;
-				revealedPlayers.put(target.getUuid(), ModConfig.revealTicks);
-				if (ModConfig.selfReveal && !ModConfig.selfRevealPermanent) {
-					revealedPlayers.put(player.getUuid(), ModConfig.revealTicks);
-				}
+				if (isHidden(target, MinecraftClient.getInstance())) return ActionResult.PASS;
+				// Only reveal once the server confirms the hit (the target starts its hurt animation).
+				pendingHits.put(target.getUuid(), HIT_CONFIRM_WINDOW);
 			}
 			return ActionResult.PASS;
 		});
@@ -93,7 +108,32 @@ public class HitboxRevealClient implements ClientModInitializer {
 			}
 			while (configKey.wasPressed()) {
 				if (client.currentScreen == null) {
-					client.setScreen(ConfigScreen.create(null));
+					client.setScreen(new com.lwkslick.hitboxreveal.client.gui.HitboxConfigScreen(null));
+				}
+			}
+
+			// ── Confirm landed hits ───────────────────────────────────────
+			if (!pendingHits.isEmpty()) {
+				if (client.world == null || client.player == null) {
+					pendingHits.clear();
+				} else {
+					Iterator<Map.Entry<UUID, Integer>> pit = pendingHits.entrySet().iterator();
+					while (pit.hasNext()) {
+						Map.Entry<UUID, Integer> e = pit.next();
+						PlayerEntity target = client.world.getPlayerByUuid(e.getKey());
+						if (target != null && !isHidden(target, client)
+								&& target.hurtTime > 0 && target.hurtTime >= target.maxHurtTime - 1) {
+							revealedPlayers.put(target.getUuid(), ModConfig.revealTicks);
+							if (ModConfig.selfReveal && !ModConfig.selfRevealPermanent) {
+								revealedPlayers.put(client.player.getUuid(), ModConfig.revealTicks);
+							}
+							pit.remove();
+						} else if (target == null || e.getValue() <= 1) {
+							pit.remove();
+						} else {
+							e.setValue(e.getValue() - 1);
+						}
+					}
 				}
 			}
 
@@ -103,7 +143,10 @@ public class HitboxRevealClient implements ClientModInitializer {
 				for (PlayerEntity p : client.world.getPlayers()) {
 					if (p == client.player) continue;
 					if (ModConfig.friends.contains(p.getName().getString())) continue;
-					if (client.player.distanceTo(p) <= ModConfig.soloAutoRange) nearby.add(p);
+					if (isHidden(p, client)) continue;
+					if (client.player.distanceTo(p) > soloRange(client)) continue;
+					if (!client.player.canSee(p)) continue;
+					nearby.add(p);
 				}
 
 				if (nearby.size() >= 1 && nearby.size() <= ModConfig.soloAutoMaxPlayers) {
@@ -138,7 +181,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 
 			if (ModConfig.revealAll && ModConfig.enabled && client.world != null) {
 				for (net.minecraft.entity.player.PlayerEntity p : client.world.getPlayers()) {
-					if (p != client.player && !ModConfig.friends.contains(p.getName().getString())) {
+					if (p != client.player && !ModConfig.friends.contains(p.getName().getString()) && !isHidden(p, client)) {
 						revealedPlayers.put(p.getUuid(), Integer.MAX_VALUE);
 						revealAllTargets.add(p.getUuid());
 					}
@@ -171,6 +214,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 
 			for (PlayerEntity player : client.world.getPlayers()) {
 				boolean isSelf = player == client.player;
+				if (isHidden(player, client)) continue;
 
 				if (isSelf && ModConfig.selfReveal && ModConfig.selfRevealPermanent) {
 					if (!isThirdPerson) continue;
@@ -210,13 +254,12 @@ public class HitboxRevealClient implements ClientModInitializer {
 				Vec3d _ep = new Vec3d(client.player.getX(), client.player.getY(), client.player.getZ());
 				Box _eb = new Box(_ep.subtract(64,64,64), _ep.add(64,64,64));
 				for (net.minecraft.entity.Entity entity : client.world.getEntitiesByClass(net.minecraft.entity.Entity.class, _eb, e -> !e.isRemoved())) {
-				if (ModConfig.entityOnlyEnemy) {
-					boolean isTntCart = entity instanceof TntMinecartEntity;
-					boolean isBoat = entity instanceof BoatEntity || entity instanceof ChestBoatEntity;
-					if (!isTntCart && !isBoat) {
-						if (!(entity instanceof net.minecraft.entity.projectile.ProjectileEntity proj)) continue;
-						if (proj.getOwner() == client.player) continue;
-					}
+				if (entity instanceof net.minecraft.entity.projectile.ProjectileEntity proj) {
+					net.minecraft.entity.Entity owner = proj.getOwner();
+					// Never reveal projectiles thrown by players you can't see.
+					if (owner instanceof PlayerEntity ownerPlayer && isHidden(ownerPlayer, client)) continue;
+					// "Only enemy" hides your own projectiles; non-projectiles (TNT, crystals, clouds...) always pass.
+					if (ModConfig.entityOnlyEnemy && owner == client.player) continue;
 				}
 
 				if (ModConfig.pearlEnabled && entity instanceof EnderPearlEntity) {
@@ -268,6 +311,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 			revealedPlayers.clear();
 			soloAutoTargets.clear();
 			revealAllTargets.clear();
+			pendingHits.clear();
 		});
 
 		UpdateChecker.checkAsync();

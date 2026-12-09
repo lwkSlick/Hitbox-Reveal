@@ -269,6 +269,14 @@ public class HitboxRenderer {
     }
 
     public static void renderEntityBox(WorldRenderContext context, net.minecraft.entity.Entity entity, int argbColor, float sizeMulti, boolean outlineOnly) {
+        float alpha = 1.0f;
+        if (ModConfig.pulse) {
+            alpha = 0.6f + 0.4f * (float) Math.sin(System.currentTimeMillis() / 1000.0 * ModConfig.pulseSpeed * Math.PI * 2);
+        }
+        renderEntityBox(context, entity, argbColor, sizeMulti, outlineOnly, alpha);
+    }
+
+    public static void renderEntityBox(WorldRenderContext context, net.minecraft.entity.Entity entity, int argbColor, float sizeMulti, boolean outlineOnly, float alpha) {
         VertexConsumerProvider consumers = context.consumers();
         if (consumers == null) return;
 
@@ -298,8 +306,11 @@ public class HitboxRenderer {
         matrices.push();
         Matrix4f mat = matrices.peek().getPositionMatrix();
 
+        double edist = Math.sqrt(cx * cx + cy * cy + cz * cz);
+        float entityLw = Math.max(1.0f, ModConfig.lineWidth / (float) (Math.max(edist, 0.1) * 0.3));
+
         if (!outlineOnly) {
-            float fa = ModConfig.fillOpacity;
+            float fa = ModConfig.fillOpacity * alpha;
             int topArgb = ModConfig.gradientEnabled ? ModConfig.colorGradientTop : argbColor;
             int bottomArgbRaw = argbColor;
             int topArgbRaw = topArgb;
@@ -323,7 +334,7 @@ public class HitboxRenderer {
         drawEdges(buf, mat,
                 (float)box.minX, (float)box.minY, (float)box.minZ,
                 (float)box.maxX, (float)box.maxY, (float)box.maxZ,
-                r, g, b, 1.0f, r, g, b, 1.0f, ModConfig.lineWidth);
+                r, g, b, alpha, r, g, b, alpha, entityLw);
 
         matrices.pop();
     }
