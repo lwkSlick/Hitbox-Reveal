@@ -85,6 +85,10 @@ public class HitboxRevealClient implements ClientModInitializer {
 		return ModConfig.friendsMode == 0 && isFriend(p, client);
 	}
 
+	private static int inc(boolean incoming, int color) {
+		return incoming ? ModConfig.cueColorIncoming : color;
+	}
+
 	private static void actionBar(MinecraftClient client, String msg) {
 		if (client.player != null) client.player.sendMessage(Text.literal(msg), true);
 	}
@@ -118,11 +122,13 @@ public class HitboxRevealClient implements ClientModInitializer {
 				if (isHidden(target, MinecraftClient.getInstance())) return ActionResult.PASS;
 				// Only reveal once the server confirms the hit (the target starts its hurt animation).
 				pendingHits.put(target.getUuid(), HIT_CONFIRM_WINDOW);
+				PvpCues.onAttack(player, target);
 			}
 			return ActionResult.PASS;
 		});
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			PvpCues.tick(client);
 			while (toggleKey.wasPressed()) {
 				ModConfig.enabled = !ModConfig.enabled;
 				if (client.player != null) {
@@ -169,7 +175,8 @@ public class HitboxRevealClient implements ClientModInitializer {
 						PlayerEntity target = client.world.getPlayerByUuid(e.getKey());
 						if (target != null && !isHidden(target, client)
 								&& target.hurtTime > 0 && target.hurtTime >= target.maxHurtTime - 1) {
-							revealedPlayers.put(target.getUuid(), ModConfig.revealTicks);
+							revealedPlayers.put(target.getUuid(), Math.max(ModConfig.revealTicks, revealedPlayers.getOrDefault(target.getUuid(), 0)));
+							PvpCues.onHitLanded(client.player, target);
 							if (ModConfig.selfReveal && !ModConfig.selfRevealPermanent) {
 								revealedPlayers.put(client.player.getUuid(), ModConfig.revealTicks);
 							}
@@ -282,6 +289,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 				else if (justHit) color = ModConfig.colorDefault;
 				else if (ModConfig.closeColorEnabled && smartTargeted) color = ModConfig.colorClose;
 				else color = ModConfig.colorDefault;
+				if (!isSelf) color = PvpCues.color(client.player, player, color);
 
 				float alpha = 1.0f;
 				if (ModConfig.fadeOut && !ModConfig.permanent) {
@@ -294,8 +302,26 @@ public class HitboxRevealClient implements ClientModInitializer {
 					alpha *= pulse;
 				}
 
-				HitboxRenderer.renderBox(context, player, color, alpha);
+				if (!isSelf) alpha *= PvpCues.alpha(client.player, player);
+
+				HitboxRenderer.renderBox(context, player, color, alpha, isSelf ? -1f : PvpCues.fillLevel(player));
 				if (ModConfig.distanceLabel && !isSelf) HitboxRenderer.renderDistanceLabel(context, player, alpha);
+				if (ModConfig.cueCombo && ModConfig.cueComboCount && !isSelf) {
+					int n = PvpCues.comboCount(player.getUuid());
+					if (n >= 2) HitboxRenderer.renderLabel(context, player, "x" + n, PvpCues.color(client.player, player, ModConfig.colorDefault),
+							Math.max(alpha, 0.6f), ModConfig.distanceLabel ? 1.05 : 0.75);
+				}
+			}
+
+			// Hit ghosts and sparks
+			float tp = client.getRenderTickCounter().getTickProgress(false);
+			for (PvpCues.Ghost g : PvpCues.ghosts) {
+				float age = (PvpCues.ticks - g.at() + tp) / PvpCues.GHOST_LIFE;
+				HitboxRenderer.renderWorldBoxOutline(context, g.box(), g.color(), 0.5f * (1f - Math.min(1f, age)));
+			}
+			for (PvpCues.Spark sp : PvpCues.sparks) {
+				float age = Math.min(1f, (PvpCues.ticks - sp.at() + tp) / PvpCues.SPARK_LIFE);
+				HitboxRenderer.renderSpark(context, sp.pos(), sp.color(), age);
 			}
 
 			// Entity hitboxes
@@ -304,6 +330,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 				Vec3d _ep = new Vec3d(client.player.getX(), client.player.getY(), client.player.getZ());
 				Box _eb = new Box(_ep.subtract(64,64,64), _ep.add(64,64,64));
 				for (net.minecraft.entity.Entity entity : client.world.getEntitiesByClass(net.minecraft.entity.Entity.class, _eb, e -> !e.isRemoved())) {
+				boolean incoming = ModConfig.cueIncoming && PvpCues.isIncoming(client.player, entity);
 				if (entity instanceof net.minecraft.entity.projectile.ProjectileEntity proj) {
 					net.minecraft.entity.Entity owner = proj.getOwner();
 					// Never reveal projectiles thrown by players you can't see.
@@ -313,45 +340,45 @@ public class HitboxRevealClient implements ClientModInitializer {
 				}
 
 				if (ModConfig.pearlEnabled && entity instanceof EnderPearlEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorPearl, ModConfig.pearlSizeMulti, ModConfig.pearlOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorPearl), ModConfig.pearlSizeMulti, ModConfig.pearlOutlineOnly);
 				} else if (ModConfig.arrowEnabled && entity instanceof ArrowEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorArrow, ModConfig.arrowSizeMulti, ModConfig.arrowOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorArrow), ModConfig.arrowSizeMulti, ModConfig.arrowOutlineOnly);
 				} else if (ModConfig.windChargeEnabled && entity instanceof WindChargeEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorWindCharge, ModConfig.windChargesSizeMulti, ModConfig.windChargeOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorWindCharge), ModConfig.windChargesSizeMulti, ModConfig.windChargeOutlineOnly);
 				} else if (ModConfig.tntMinecartEnabled && entity instanceof TntMinecartEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorTntMinecart, ModConfig.tntMinecartSizeMulti, ModConfig.tntMinecartOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorTntMinecart), ModConfig.tntMinecartSizeMulti, ModConfig.tntMinecartOutlineOnly);
 				} else if (ModConfig.fireballEnabled && entity instanceof FireballEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorFireball, ModConfig.fireballSizeMulti, ModConfig.fireballOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorFireball), ModConfig.fireballSizeMulti, ModConfig.fireballOutlineOnly);
 				} else if (ModConfig.boatEnabled && (entity instanceof BoatEntity || entity instanceof ChestBoatEntity)) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorBoat, ModConfig.boatSizeMulti, ModConfig.boatOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorBoat), ModConfig.boatSizeMulti, ModConfig.boatOutlineOnly);
 				} else if (ModConfig.spectralArrowEnabled && entity instanceof SpectralArrowEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorSpectralArrow, ModConfig.spectralArrowSizeMulti, ModConfig.spectralArrowOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorSpectralArrow), ModConfig.spectralArrowSizeMulti, ModConfig.spectralArrowOutlineOnly);
 				} else if (ModConfig.tridentEnabled && entity instanceof TridentEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorTrident, ModConfig.tridentSizeMulti, ModConfig.tridentOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorTrident), ModConfig.tridentSizeMulti, ModConfig.tridentOutlineOnly);
 				} else if (ModConfig.snowballEnabled && entity instanceof SnowballEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorSnowball, ModConfig.snowballSizeMulti, ModConfig.snowballOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorSnowball), ModConfig.snowballSizeMulti, ModConfig.snowballOutlineOnly);
 				} else if (ModConfig.eggEnabled && entity instanceof EggEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorEgg, ModConfig.eggSizeMulti, ModConfig.eggOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorEgg), ModConfig.eggSizeMulti, ModConfig.eggOutlineOnly);
 				} else if (ModConfig.potionEnabled && entity instanceof PotionEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorPotion, ModConfig.potionSizeMulti, ModConfig.potionOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorPotion), ModConfig.potionSizeMulti, ModConfig.potionOutlineOnly);
 				} else if (ModConfig.witherSkullEnabled && entity instanceof WitherSkullEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorWitherSkull, ModConfig.witherSkullSizeMulti, ModConfig.witherSkullOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorWitherSkull), ModConfig.witherSkullSizeMulti, ModConfig.witherSkullOutlineOnly);
 				} else if (ModConfig.shulkerBulletEnabled && entity instanceof ShulkerBulletEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorShulkerBullet, ModConfig.shulkerBulletSizeMulti, ModConfig.shulkerBulletOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorShulkerBullet), ModConfig.shulkerBulletSizeMulti, ModConfig.shulkerBulletOutlineOnly);
 				} else if (ModConfig.endCrystalEnabled && entity instanceof EndCrystalEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorEndCrystal, ModConfig.endCrystalSizeMulti, ModConfig.endCrystalOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorEndCrystal), ModConfig.endCrystalSizeMulti, ModConfig.endCrystalOutlineOnly);
 				} else if (ModConfig.tntEnabled && entity instanceof TntEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorTnt, ModConfig.tntSizeMulti, ModConfig.tntOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorTnt), ModConfig.tntSizeMulti, ModConfig.tntOutlineOnly);
 				} else if (ModConfig.fireworkEnabled && entity instanceof FireworkRocketEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorFirework, ModConfig.fireworkSizeMulti, ModConfig.fireworkOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorFirework), ModConfig.fireworkSizeMulti, ModConfig.fireworkOutlineOnly);
 				} else if (ModConfig.areaEffectCloudEnabled && entity instanceof AreaEffectCloudEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorAreaEffectCloud, ModConfig.areaEffectCloudSizeMulti, ModConfig.areaEffectCloudOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorAreaEffectCloud), ModConfig.areaEffectCloudSizeMulti, ModConfig.areaEffectCloudOutlineOnly);
 				} else if (ModConfig.evokerFangsEnabled && entity instanceof EvokerFangsEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorEvokerFangs, ModConfig.evokerFangsSizeMulti, ModConfig.evokerFangsOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorEvokerFangs), ModConfig.evokerFangsSizeMulti, ModConfig.evokerFangsOutlineOnly);
 				} else if (ModConfig.eyeOfEnderEnabled && entity instanceof EyeOfEnderEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorEyeOfEnder, ModConfig.eyeOfEnderSizeMulti, ModConfig.eyeOfEnderOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorEyeOfEnder), ModConfig.eyeOfEnderSizeMulti, ModConfig.eyeOfEnderOutlineOnly);
 				} else if (ModConfig.fishingBobberEnabled && entity instanceof FishingBobberEntity) {
-					HitboxRenderer.renderEntityBox(context, entity, ModConfig.colorFishingBobber, ModConfig.fishingBobberSizeMulti, ModConfig.fishingBobberOutlineOnly);
+					HitboxRenderer.renderEntityBox(context, entity, inc(incoming, ModConfig.colorFishingBobber), ModConfig.fishingBobberSizeMulti, ModConfig.fishingBobberOutlineOnly);
 				}
 			}
 			}
@@ -371,6 +398,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 			soloAutoTargets.clear();
 			revealAllTargets.clear();
 			pendingHits.clear();
+			PvpCues.clear();
 		});
 
 		UpdateChecker.checkAsync();

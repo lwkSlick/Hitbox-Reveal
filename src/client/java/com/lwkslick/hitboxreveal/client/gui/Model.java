@@ -263,6 +263,50 @@ public final class Model {
                 .add(new Num("playerSizeMax", "Maximum scale", null, 1, 3, 0.1, Model::times).when(() -> ModConfig.playerSizePreset == 2));
         tabs.add(boxes);
 
+        Tab pvp = new Tab("pvp", "PvP cues", "Combat cues on revealed boxes. All start off.", false);
+        pvp.group("cueHits", "Your hits")
+                .add(new Bool("cueHitFlash", "Hit flash", "The box flashes when your hit lands"))
+                .add(new Color("cueColorFlash", "Flash color", null).when(() -> ModConfig.cueHitFlash))
+                .add(new Bool("cueHitDrain", "Hit-frame drain", "After a hit the fill drains. When it's empty your next hit can land."))
+                .add(new Bool("cueCombo", "Combo color", "Yellow, orange, red, pink as you land hits in a row"))
+                .add(new Bool("cueComboCount", "Combo count", "Show x2, x3 above the box").when(() -> ModConfig.cueCombo))
+                .add(new Bool("cueGhosts", "Hit ghosts", "A faint box stays for a second where each hit landed"))
+                .add(new Bool("cueSparks", "Crit and sprint sparks", "A spark where a crit or sprint hit lands"))
+                .add(new Color("cueColorCritSpark", "Crit spark", null).when(() -> ModConfig.cueSparks))
+                .add(new Color("cueColorSprintSpark", "Sprint spark", null).when(() -> ModConfig.cueSparks));
+        pvp.group("cueTiming", "Your timing")
+                .add(new Bool("cueReach", "Reach color", "One color in reach, another out of it"))
+                .add(new Color("cueColorReachIn", "In reach", null).when(() -> ModConfig.cueReach))
+                .add(new Color("cueColorReachOut", "Out of reach", null).when(() -> ModConfig.cueReach))
+                .add(new Bool("cueCooldown", "Cooldown dim", "Boxes dim until your weapon is fully charged"))
+                .add(new Bool("cueCritReady", "Crit ready", "Color while falling, when your next hit would crit"))
+                .add(new Color("cueColorCrit", "Crit color", null).when(() -> ModConfig.cueCritReady))
+                .add(new Bool("cueKnockback", "Knockback ready", "Color while sprinting with a full charge, for W-taps"))
+                .add(new Color("cueColorKnockback", "Knockback color", null).when(() -> ModConfig.cueKnockback))
+                .add(new Bool("cueMace", "Mace smash ready", "Color once you've fallen far enough for a smash"))
+                .add(new Color("cueColorMace", "Mace color", null).when(() -> ModConfig.cueMace));
+        pvp.group("cueOpponent", "Reading the opponent")
+                .add(new Bool("cueShield", "Shield", "Tint while they block, flash when your axe disables it"))
+                .add(new Color("cueColorShield", "Blocking color", null).when(() -> ModConfig.cueShield))
+                .add(new Color("cueColorShieldBreak", "Shield break color", null).when(() -> ModConfig.cueShield))
+                .add(new Bool("cueTotem", "Totem pop", "The box blinks when they pop a totem"))
+                .add(new Color("cueColorTotem", "Totem color", null).when(() -> ModConfig.cueTotem))
+                .add(new Bool("cueThreat", "Threat tint", "Charged crossbow, drawn bow or mace in hand"))
+                .add(new Color("cueColorThreat", "Threat color", null).when(() -> ModConfig.cueThreat))
+                .add(new Bool("cueHealing", "Healing window", "While they eat a golden apple or drink a potion"))
+                .add(new Color("cueColorHealing", "Healing color", null).when(() -> ModConfig.cueHealing))
+                .add(new Bool("cueStates", "Movement states", "Tints for sneaking, elytra and riptide"))
+                .add(new Color("cueColorSneak", "Sneaking", null).when(() -> ModConfig.cueStates))
+                .add(new Color("cueColorGlide", "Elytra", null).when(() -> ModConfig.cueStates))
+                .add(new Color("cueColorRiptide", "Riptide", null).when(() -> ModConfig.cueStates));
+        pvp.group("cueTeam", "Team fights")
+                .add(new Bool("cueFocus", "Focus target", "The last player you hit stays bright, others dim"))
+                .add(new Bool("cueAttackers", "Reveal attackers", "Whoever hits you gets a box, if you can see them"))
+                .add(new Num("cueAttackerTicks", "Attacker box time", null, 20, 200, 10, Model::seconds).when(() -> ModConfig.cueAttackers))
+                .add(new Bool("cueIncoming", "Incoming projectiles", "Arrows, tridents and wind charges heading at you change color"))
+                .add(new Color("cueColorIncoming", "Incoming color", null).when(() -> ModConfig.cueIncoming));
+        tabs.add(pvp);
+
         Tab entities = new Tab("entities", "Entities", "Projectiles and other entity hitboxes", false);
         entities.group("filter", "Filter")
                 .add(new Bool("entityBoxes", "Entity boxes", "Master switch for every entity type below. Has its own key."))

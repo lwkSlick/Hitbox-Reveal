@@ -29,6 +29,11 @@ public class HitboxRenderer {
     );
 
     public static void renderBox(WorldRenderContext context, PlayerEntity target, int argbColor, float alpha) {
+        renderBox(context, target, argbColor, alpha, -1f);
+    }
+
+    /** @param fillLevel 0..1 to fill only the bottom part of the box (hit-frame drain), or -1 for a normal fill. */
+    public static void renderBox(WorldRenderContext context, PlayerEntity target, int argbColor, float alpha, float fillLevel) {
         VertexConsumerProvider consumers = context.consumers();
         if (consumers == null) return;
 
@@ -88,8 +93,10 @@ public class HitboxRenderer {
         matrices.push();
         Matrix4f mat = matrices.peek().getPositionMatrix();
 
-        // Fill
-        if (fa > 0.01f) {
+        // Fill (with the hit-frame drain it covers only the bottom part, and is a bit stronger so it reads)
+        float fillTop = fillLevel >= 0 ? (float) (box.minY + (box.maxY - box.minY) * fillLevel) : (float) box.maxY;
+        float fillA = fillLevel >= 0 ? Math.max(fa, 0.35f * alpha) : fa;
+        if (fillA > 0.01f && fillTop > box.minY + 0.001) {
             VertexConsumer fill = consumers.getBuffer(FILL_LAYER);
             for (Direction dir : Direction.values()) {
                 boolean isTop = (dir == Direction.UP);
@@ -98,9 +105,9 @@ public class HitboxRenderer {
                 float cb = isTop ? b2 : b;
                 drawSide(mat, fill, dir,
                         (float)box.minX, (float)box.minY, (float)box.minZ,
-                        (float)box.maxX, (float)box.maxY, (float)box.maxZ,
-                        r, g, b, fa,
-                        cr, cg, cb, fa);
+                        (float)box.maxX, fillTop, (float)box.maxZ,
+                        r, g, b, fillA,
+                        cr, cg, cb, fillA);
             }
         }
 
@@ -341,6 +348,15 @@ public class HitboxRenderer {
 
     /** Distance from your eyes to the nearest point of the target's box, drawn above their name. Green when in reach. */
     public static void renderDistanceLabel(WorldRenderContext context, PlayerEntity target, float alpha) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return;
+        double dist = PvpCues.boxDistance(client.player, target);
+        boolean inReach = dist <= client.player.getEntityInteractionRange();
+        renderLabel(context, target, String.format("%.1f m", dist), inReach ? 0x4FD1A5 : 0xFF6A6A, alpha, 0.75);
+    }
+
+    /** A short billboarded text above a player. {@code rgb} has no alpha; {@code above} is blocks over the head. */
+    public static void renderLabel(WorldRenderContext context, PlayerEntity target, String text, int rgb, float alpha, double above) {
         VertexConsumerProvider consumers = context.consumers();
         MinecraftClient client = MinecraftClient.getInstance();
         if (consumers == null || client.player == null) return;
@@ -348,26 +364,64 @@ public class HitboxRenderer {
         Vec3d cam = client.gameRenderer.getCamera().getCameraPos();
         float tickProgress = client.getRenderTickCounter().getTickProgress(false);
         Vec3d pos = target.getLerpedPos(tickProgress);
-
-        Vec3d eye = client.player.getEyePos();
-        Box bb = target.getBoundingBox();
-        double nx = Math.max(bb.minX, Math.min(eye.x, bb.maxX));
-        double ny = Math.max(bb.minY, Math.min(eye.y, bb.maxY));
-        double nz = Math.max(bb.minZ, Math.min(eye.z, bb.maxZ));
-        double dist = eye.distanceTo(new Vec3d(nx, ny, nz));
-        boolean inReach = dist <= client.player.getEntityInteractionRange();
-        String text = String.format("%.1f m", dist);
         int a = Math.max(0x20, Math.round(alpha * 255)) << 24;
-        int color = a | (inReach ? 0x4FD1A5 : 0xFF6A6A);
+        int color = a | (rgb & 0xFFFFFF);
 
         matrices.push();
-        matrices.translate(pos.x - cam.x, pos.y + target.getHeight() + 0.75 - cam.y, pos.z - cam.z);
+        matrices.translate(pos.x - cam.x, pos.y + target.getHeight() + above - cam.y, pos.z - cam.z);
         matrices.multiply(client.gameRenderer.getCamera().getRotation());
         matrices.scale(0.025f, -0.025f, 0.025f);
         Matrix4f mat = matrices.peek().getPositionMatrix();
         net.minecraft.client.font.TextRenderer tr = client.textRenderer;
         tr.draw(text, -tr.getWidth(text) / 2f, 0, color, false, mat, consumers,
                 net.minecraft.client.font.TextRenderer.TextLayerType.NORMAL, 0x40000000, 0xF000F0);
+        matrices.pop();
+    }
+
+    /** Outline of a box in world coordinates (hit ghosts). */
+    public static void renderWorldBoxOutline(WorldRenderContext context, Box world, int argb, float alpha) {
+        VertexConsumerProvider consumers = context.consumers();
+        if (consumers == null || alpha <= 0.01f) return;
+        MinecraftClient client = MinecraftClient.getInstance();
+        Vec3d cam = client.gameRenderer.getCamera().getCameraPos();
+        Box box = world.offset(-cam.x, -cam.y, -cam.z);
+        float r = ((argb >> 16) & 0xFF) / 255f, g = ((argb >> 8) & 0xFF) / 255f, b = (argb & 0xFF) / 255f;
+        double d = Math.sqrt(box.getCenter().lengthSquared());
+        float lw = Math.max(1.0f, ModConfig.lineWidth / (float) (Math.max(d, 0.1) * 0.3));
+        MatrixStack matrices = context.matrices();
+        matrices.push();
+        Matrix4f mat = matrices.peek().getPositionMatrix();
+        drawEdges(consumers.getBuffer(RenderLayers.LINES), mat,
+                (float) box.minX, (float) box.minY, (float) box.minZ,
+                (float) box.maxX, (float) box.maxY, (float) box.maxZ,
+                r, g, b, alpha, r, g, b, alpha, lw);
+        matrices.pop();
+    }
+
+    /** A small burst of lines at a world point (crit and sprint-hit sparks). {@code age} runs 0..1. */
+    public static void renderSpark(WorldRenderContext context, Vec3d world, int argb, float age) {
+        VertexConsumerProvider consumers = context.consumers();
+        if (consumers == null) return;
+        MinecraftClient client = MinecraftClient.getInstance();
+        Vec3d cam = client.gameRenderer.getCamera().getCameraPos();
+        Vec3d c = world.subtract(cam);
+        float r = ((argb >> 16) & 0xFF) / 255f, g = ((argb >> 8) & 0xFF) / 255f, b = (argb & 0xFF) / 255f;
+        float a = 1f - age;
+        float inner = 0.05f + 0.25f * age, outer = 0.15f + 0.35f * age;
+        MatrixStack matrices = context.matrices();
+        matrices.push();
+        Matrix4f mat = matrices.peek().getPositionMatrix();
+        VertexConsumer buf = consumers.getBuffer(RenderLayers.LINES);
+        // 14 rays: the 6 axis directions and the 8 diagonals
+        for (int i = 0; i < 14; i++) {
+            float dx, dy, dz;
+            if (i < 6) { dx = i == 0 ? 1 : i == 1 ? -1 : 0; dy = i == 2 ? 1 : i == 3 ? -1 : 0; dz = i == 4 ? 1 : i == 5 ? -1 : 0; }
+            else { int k = i - 6; dx = (k & 1) == 0 ? 0.577f : -0.577f; dy = (k & 2) == 0 ? 0.577f : -0.577f; dz = (k & 4) == 0 ? 0.577f : -0.577f; }
+            drawLine(buf, mat,
+                    (float) c.x + dx * inner, (float) c.y + dy * inner, (float) c.z + dz * inner,
+                    (float) c.x + dx * outer, (float) c.y + dy * outer, (float) c.z + dz * outer,
+                    r, g, b, a, 2.5f);
+        }
         matrices.pop();
     }
 }

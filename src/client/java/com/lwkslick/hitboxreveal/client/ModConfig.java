@@ -156,6 +156,45 @@ public class ModConfig {
     public static boolean updateCheck           = true;
     public static String  lastNotifiedVersion   = "";
 
+    // 1.1.0: PvP cues (all off by default). Every field starting with "cue" is saved automatically.
+    public static boolean cueHitFlash           = false;
+    public static int     cueColorFlash         = 0xFFFFFFFF;
+    public static boolean cueHitDrain           = false;
+    public static boolean cueCombo              = false;
+    public static boolean cueComboCount         = true;
+    public static boolean cueGhosts             = false;
+    public static boolean cueSparks             = false;
+    public static int     cueColorCritSpark     = 0xFFF5C542;
+    public static int     cueColorSprintSpark   = 0xFF6FD3FF;
+    public static boolean cueReach              = false;
+    public static int     cueColorReachIn       = 0xFF4FD1A5;
+    public static int     cueColorReachOut      = 0xFFFF4D4D;
+    public static boolean cueCooldown           = false;
+    public static boolean cueCritReady          = false;
+    public static int     cueColorCrit          = 0xFFF5C542;
+    public static boolean cueKnockback          = false;
+    public static int     cueColorKnockback     = 0xFF6FD3FF;
+    public static boolean cueMace               = false;
+    public static int     cueColorMace          = 0xFFB78CFF;
+    public static boolean cueShield             = false;
+    public static int     cueColorShield        = 0xFF6F8CFF;
+    public static int     cueColorShieldBreak   = 0xFFFFFFFF;
+    public static boolean cueTotem              = false;
+    public static int     cueColorTotem         = 0xFFF5C542;
+    public static boolean cueThreat             = false;
+    public static int     cueColorThreat        = 0xFFFF4D4D;
+    public static boolean cueHealing            = false;
+    public static int     cueColorHealing       = 0xFFFF4FD8;
+    public static boolean cueStates             = false;
+    public static int     cueColorSneak         = 0xFFB78CFF;
+    public static int     cueColorGlide         = 0xFF6FD3FF;
+    public static int     cueColorRiptide       = 0xFF4FD1A5;
+    public static boolean cueFocus              = false;
+    public static boolean cueAttackers          = false;
+    public static int     cueAttackerTicks      = 60;
+    public static boolean cueIncoming           = false;
+    public static int     cueColorIncoming      = 0xFFFF4D4D;
+
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path DEFAULT_PATH =
             FabricLoader.getInstance().getConfigDir().resolve("hitboxreveal.json");
@@ -221,6 +260,7 @@ public class ModConfig {
         java.util.Map<String, Integer> pinnedColors;
         boolean perServerProfiles; boolean distanceLabel; boolean hudStatus; boolean entityBoxes;
         boolean updateCheck; String lastNotifiedVersion;
+        java.util.Map<String, com.google.gson.JsonElement> cues;
 
         // Start from the current values, so a setting missing from an older
         // config file keeps its default instead of loading as false/0.
@@ -351,6 +391,10 @@ public class ModConfig {
             entityBoxes = ModConfig.entityBoxes;
             updateCheck = ModConfig.updateCheck;
             lastNotifiedVersion = ModConfig.lastNotifiedVersion;
+            cues = new java.util.TreeMap<>();
+            for (java.lang.reflect.Field f : cueFields()) {
+                try { cues.put(f.getName(), GSON.toJsonTree(f.get(null))); } catch (IllegalAccessException ignored) {}
+            }
         }
     }
 
@@ -496,6 +540,23 @@ public class ModConfig {
         entityBoxes         = d.entityBoxes;
         updateCheck         = d.updateCheck;
         lastNotifiedVersion = d.lastNotifiedVersion != null ? d.lastNotifiedVersion : "";
+        if (d.cues != null) {
+            for (java.lang.reflect.Field f : cueFields()) {
+                com.google.gson.JsonElement v = d.cues.get(f.getName());
+                if (v == null) continue;
+                try { f.set(null, GSON.fromJson(v, f.getType())); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    /** Every PvP cue setting: public static fields whose name starts with "cue". */
+    private static java.util.List<java.lang.reflect.Field> cueFields() {
+        java.util.List<java.lang.reflect.Field> out = new java.util.ArrayList<>();
+        for (java.lang.reflect.Field f : ModConfig.class.getFields()) {
+            int m = f.getModifiers();
+            if (f.getName().startsWith("cue") && java.lang.reflect.Modifier.isStatic(m) && !java.lang.reflect.Modifier.isFinal(m)) out.add(f);
+        }
+        return out;
     }
 
     // ── Per-server profiles ──────────────────────────────────────────────
