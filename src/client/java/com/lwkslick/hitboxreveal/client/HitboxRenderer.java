@@ -269,6 +269,14 @@ public class HitboxRenderer {
     }
 
     public static void renderEntityBox(WorldRenderContext context, net.minecraft.entity.Entity entity, int argbColor, float sizeMulti, boolean outlineOnly) {
+        float alpha = 1.0f;
+        if (ModConfig.pulse) {
+            alpha = 0.6f + 0.4f * (float) Math.sin(System.currentTimeMillis() / 1000.0 * ModConfig.pulseSpeed * Math.PI * 2);
+        }
+        renderEntityBox(context, entity, argbColor, sizeMulti, outlineOnly, alpha);
+    }
+
+    public static void renderEntityBox(WorldRenderContext context, net.minecraft.entity.Entity entity, int argbColor, float sizeMulti, boolean outlineOnly, float alpha) {
         VertexConsumerProvider consumers = context.consumers();
         if (consumers == null) return;
 
@@ -298,8 +306,11 @@ public class HitboxRenderer {
         matrices.push();
         Matrix4f mat = matrices.peek().getPositionMatrix();
 
+        double edist = Math.sqrt(cx * cx + cy * cy + cz * cz);
+        float entityLw = Math.max(1.0f, ModConfig.lineWidth / (float) (Math.max(edist, 0.1) * 0.3));
+
         if (!outlineOnly) {
-            float fa = ModConfig.fillOpacity;
+            float fa = ModConfig.fillOpacity * alpha;
             int topArgb = ModConfig.gradientEnabled ? ModConfig.colorGradientTop : argbColor;
             int bottomArgbRaw = argbColor;
             int topArgbRaw = topArgb;
@@ -323,8 +334,40 @@ public class HitboxRenderer {
         drawEdges(buf, mat,
                 (float)box.minX, (float)box.minY, (float)box.minZ,
                 (float)box.maxX, (float)box.maxY, (float)box.maxZ,
-                r, g, b, 1.0f, r, g, b, 1.0f, ModConfig.lineWidth);
+                r, g, b, alpha, r, g, b, alpha, entityLw);
 
+        matrices.pop();
+    }
+
+    /** Distance from your eyes to the nearest point of the target's box, drawn above their name. Green when in reach. */
+    public static void renderDistanceLabel(WorldRenderContext context, PlayerEntity target, float alpha) {
+        VertexConsumerProvider consumers = context.consumers();
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (consumers == null || client.player == null) return;
+        MatrixStack matrices = context.matrices();
+        Vec3d cam = client.gameRenderer.getCamera().getCameraPos();
+        float tickProgress = client.getRenderTickCounter().getTickProgress(false);
+        Vec3d pos = target.getLerpedPos(tickProgress);
+
+        Vec3d eye = client.player.getEyePos();
+        Box bb = target.getBoundingBox();
+        double nx = Math.max(bb.minX, Math.min(eye.x, bb.maxX));
+        double ny = Math.max(bb.minY, Math.min(eye.y, bb.maxY));
+        double nz = Math.max(bb.minZ, Math.min(eye.z, bb.maxZ));
+        double dist = eye.distanceTo(new Vec3d(nx, ny, nz));
+        boolean inReach = dist <= client.player.getEntityInteractionRange();
+        String text = String.format("%.1f m", dist);
+        int a = Math.max(0x20, Math.round(alpha * 255)) << 24;
+        int color = a | (inReach ? 0x4FD1A5 : 0xFF6A6A);
+
+        matrices.push();
+        matrices.translate(pos.x - cam.x, pos.y + target.getHeight() + 0.75 - cam.y, pos.z - cam.z);
+        matrices.multiply(client.gameRenderer.getCamera().getRotation());
+        matrices.scale(0.025f, -0.025f, 0.025f);
+        Matrix4f mat = matrices.peek().getPositionMatrix();
+        net.minecraft.client.font.TextRenderer tr = client.textRenderer;
+        tr.draw(text, -tr.getWidth(text) / 2f, 0, color, false, mat, consumers,
+                net.minecraft.client.font.TextRenderer.TextLayerType.NORMAL, 0x40000000, 0xF000F0);
         matrices.pop();
     }
 }

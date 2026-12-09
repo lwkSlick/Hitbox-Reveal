@@ -54,8 +54,40 @@ public class HitboxRevealClient implements ClientModInitializer {
 	public static final Set<UUID> revealAllTargets = new HashSet<>();
 	private static int soloAutoLingerTimer = 0;
 
+	// Attacks sent to the server that have not been confirmed as landed yet (target UUID -> ticks left to confirm)
+	private static final Map<UUID, Integer> pendingHits = new HashMap<>();
+	private static final int HIT_CONFIRM_WINDOW = 8;
+
+	/** True when vanilla would not let you see this player, so the mod must not reveal them either. */
+	public static boolean isHidden(PlayerEntity p, MinecraftClient client) {
+		if (client.player == null || p == client.player) return false;
+		return p.isSpectator() || p.isInvisibleTo(client.player);
+	}
+
+	/** Solo auto-reveal never reaches past render distance. */
+	private static double soloRange(MinecraftClient client) {
+		double renderBlocks = client.options.getClampedViewDistance() * 16.0;
+		return Math.min(ModConfig.soloAutoRange, renderBlocks);
+	}
+
 	private static KeyBinding toggleKey;
 	private static KeyBinding configKey;
+	private static KeyBinding friendKey, modeKey, entityKey;
+
+	/** Friends: named in the list, or a scoreboard teammate when that option is on. */
+	public static boolean isFriend(PlayerEntity p, MinecraftClient client) {
+		if (ModConfig.friends.contains(p.getName().getString())) return true;
+		return ModConfig.friendsIncludeTeam && client.player != null && p != client.player && p.isTeammate(client.player);
+	}
+
+	/** True when this player must never get a box (friends in "hidden" mode). */
+	private static boolean skipFriend(PlayerEntity p, MinecraftClient client) {
+		return ModConfig.friendsMode == 0 && isFriend(p, client);
+	}
+
+	private static void actionBar(MinecraftClient client, String msg) {
+		if (client.player != null) client.player.sendMessage(Text.literal(msg), true);
+	}
 
 	@Override
 	public void onInitializeClient() {
@@ -68,16 +100,24 @@ public class HitboxRevealClient implements ClientModInitializer {
 		configKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
 				"key.hitboxreveal.config", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_B, hitboxCategory
 		));
+		friendKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+				"key.hitboxreveal.friends", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, hitboxCategory
+		));
+		modeKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+				"key.hitboxreveal.mode", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, hitboxCategory
+		));
+		entityKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+				"key.hitboxreveal.entities", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, hitboxCategory
+		));
 
 		AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
 			if (!(world instanceof net.minecraft.client.world.ClientWorld)) return ActionResult.PASS;
 			if (!ModConfig.enabled) return ActionResult.PASS;
 			if (entity instanceof PlayerEntity target) {
-				if (ModConfig.friends.contains(target.getName().getString())) return ActionResult.PASS;
-				revealedPlayers.put(target.getUuid(), ModConfig.revealTicks);
-				if (ModConfig.selfReveal && !ModConfig.selfRevealPermanent) {
-					revealedPlayers.put(player.getUuid(), ModConfig.revealTicks);
-				}
+				if (skipFriend(target, MinecraftClient.getInstance())) return ActionResult.PASS;
+				if (isHidden(target, MinecraftClient.getInstance())) return ActionResult.PASS;
+				// Only reveal once the server confirms the hit (the target starts its hurt animation).
+				pendingHits.put(target.getUuid(), HIT_CONFIRM_WINDOW);
 			}
 			return ActionResult.PASS;
 		});
@@ -91,9 +131,55 @@ public class HitboxRevealClient implements ClientModInitializer {
 					);
 				}
 			}
+			while (friendKey.wasPressed()) {
+				if (client.crosshairTarget instanceof net.minecraft.util.hit.EntityHitResult ehr
+						&& ehr.getEntity() instanceof PlayerEntity target && !isHidden(target, client)) {
+					String name = target.getName().getString();
+					if (ModConfig.friends.remove(name)) actionBar(client, "§7" + name + " §cremoved from friends");
+					else { ModConfig.friends.add(name); actionBar(client, "§7" + name + " §aadded to friends"); }
+					ModConfig.save();
+				} else actionBar(client, "§7Look at a player to add or remove them as a friend");
+			}
+			while (modeKey.wasPressed()) {
+				// On hit -> Solo auto-reveal -> Reveal all -> On hit
+				if (ModConfig.revealAll) { ModConfig.revealAll = false; ModConfig.soloAutoReveal = false; actionBar(client, "HitboxReveal mode: §eOn hit"); }
+				else if (ModConfig.soloAutoReveal) { ModConfig.soloAutoReveal = false; ModConfig.revealAll = true; actionBar(client, "HitboxReveal mode: §eReveal all"); }
+				else { ModConfig.soloAutoReveal = true; actionBar(client, "HitboxReveal mode: §eSolo auto-reveal"); }
+				ModConfig.save();
+			}
+			while (entityKey.wasPressed()) {
+				ModConfig.entityBoxes = !ModConfig.entityBoxes;
+				actionBar(client, "HitboxReveal entity boxes: " + (ModConfig.entityBoxes ? "§aON" : "§cOFF"));
+				ModConfig.save();
+			}
 			while (configKey.wasPressed()) {
 				if (client.currentScreen == null) {
-					client.setScreen(ConfigScreen.create(null));
+					client.setScreen(new com.lwkslick.hitboxreveal.client.gui.HitboxConfigScreen(null));
+				}
+			}
+
+			// ── Confirm landed hits ───────────────────────────────────────
+			if (!pendingHits.isEmpty()) {
+				if (client.world == null || client.player == null) {
+					pendingHits.clear();
+				} else {
+					Iterator<Map.Entry<UUID, Integer>> pit = pendingHits.entrySet().iterator();
+					while (pit.hasNext()) {
+						Map.Entry<UUID, Integer> e = pit.next();
+						PlayerEntity target = client.world.getPlayerByUuid(e.getKey());
+						if (target != null && !isHidden(target, client)
+								&& target.hurtTime > 0 && target.hurtTime >= target.maxHurtTime - 1) {
+							revealedPlayers.put(target.getUuid(), ModConfig.revealTicks);
+							if (ModConfig.selfReveal && !ModConfig.selfRevealPermanent) {
+								revealedPlayers.put(client.player.getUuid(), ModConfig.revealTicks);
+							}
+							pit.remove();
+						} else if (target == null || e.getValue() <= 1) {
+							pit.remove();
+						} else {
+							e.setValue(e.getValue() - 1);
+						}
+					}
 				}
 			}
 
@@ -102,8 +188,11 @@ public class HitboxRevealClient implements ClientModInitializer {
 				java.util.List<PlayerEntity> nearby = new java.util.ArrayList<>();
 				for (PlayerEntity p : client.world.getPlayers()) {
 					if (p == client.player) continue;
-					if (ModConfig.friends.contains(p.getName().getString())) continue;
-					if (client.player.distanceTo(p) <= ModConfig.soloAutoRange) nearby.add(p);
+					if (skipFriend(p, client)) continue;
+					if (isHidden(p, client)) continue;
+					if (client.player.distanceTo(p) > soloRange(client)) continue;
+					if (!client.player.canSee(p)) continue;
+					nearby.add(p);
 				}
 
 				if (nearby.size() >= 1 && nearby.size() <= ModConfig.soloAutoMaxPlayers) {
@@ -138,7 +227,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 
 			if (ModConfig.revealAll && ModConfig.enabled && client.world != null) {
 				for (net.minecraft.entity.player.PlayerEntity p : client.world.getPlayers()) {
-					if (p != client.player && !ModConfig.friends.contains(p.getName().getString())) {
+					if (p != client.player && !skipFriend(p, client) && !isHidden(p, client)) {
 						revealedPlayers.put(p.getUuid(), Integer.MAX_VALUE);
 						revealAllTargets.add(p.getUuid());
 					}
@@ -171,6 +260,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 
 			for (PlayerEntity player : client.world.getPlayers()) {
 				boolean isSelf = player == client.player;
+				if (isHidden(player, client)) continue;
 
 				if (isSelf && ModConfig.selfReveal && ModConfig.selfRevealPermanent) {
 					if (!isThirdPerson) continue;
@@ -185,7 +275,10 @@ public class HitboxRevealClient implements ClientModInitializer {
 				boolean smartTargeted = crosshairEntity == player;
 
 				int color;
+				Integer pinned = ModConfig.pinnedColors.get(player.getName().getString());
 				if (isSelf) color = ModConfig.colorDefault;
+				else if (pinned != null) color = pinned;
+				else if (ModConfig.friendsMode == 1 && isFriend(player, client)) color = ModConfig.colorFriend;
 				else if (justHit) color = ModConfig.colorDefault;
 				else if (ModConfig.closeColorEnabled && smartTargeted) color = ModConfig.colorClose;
 				else color = ModConfig.colorDefault;
@@ -202,21 +295,21 @@ public class HitboxRevealClient implements ClientModInitializer {
 				}
 
 				HitboxRenderer.renderBox(context, player, color, alpha);
+				if (ModConfig.distanceLabel && !isSelf) HitboxRenderer.renderDistanceLabel(context, player, alpha);
 			}
 
 			// Entity hitboxes
 			boolean anyEntityEnabled = ModConfig.pearlEnabled || ModConfig.arrowEnabled || ModConfig.windChargeEnabled || ModConfig.tntMinecartEnabled || ModConfig.fireballEnabled || ModConfig.boatEnabled || ModConfig.spectralArrowEnabled || ModConfig.tridentEnabled || ModConfig.snowballEnabled || ModConfig.eggEnabled || ModConfig.potionEnabled || ModConfig.witherSkullEnabled || ModConfig.shulkerBulletEnabled || ModConfig.endCrystalEnabled || ModConfig.tntEnabled || ModConfig.fireworkEnabled || ModConfig.areaEffectCloudEnabled || ModConfig.evokerFangsEnabled || ModConfig.eyeOfEnderEnabled || ModConfig.fishingBobberEnabled;
-			if (anyEntityEnabled) {
+			if (anyEntityEnabled && ModConfig.entityBoxes) {
 				Vec3d _ep = new Vec3d(client.player.getX(), client.player.getY(), client.player.getZ());
 				Box _eb = new Box(_ep.subtract(64,64,64), _ep.add(64,64,64));
 				for (net.minecraft.entity.Entity entity : client.world.getEntitiesByClass(net.minecraft.entity.Entity.class, _eb, e -> !e.isRemoved())) {
-				if (ModConfig.entityOnlyEnemy) {
-					boolean isTntCart = entity instanceof TntMinecartEntity;
-					boolean isBoat = entity instanceof BoatEntity || entity instanceof ChestBoatEntity;
-					if (!isTntCart && !isBoat) {
-						if (!(entity instanceof net.minecraft.entity.projectile.ProjectileEntity proj)) continue;
-						if (proj.getOwner() == client.player) continue;
-					}
+				if (entity instanceof net.minecraft.entity.projectile.ProjectileEntity proj) {
+					net.minecraft.entity.Entity owner = proj.getOwner();
+					// Never reveal projectiles thrown by players you can't see.
+					if (owner instanceof PlayerEntity ownerPlayer && isHidden(ownerPlayer, client)) continue;
+					// "Only enemy" hides your own projectiles; non-projectiles (TNT, crystals, clouds...) always pass.
+					if (ModConfig.entityOnlyEnemy && owner == client.player) continue;
 				}
 
 				if (ModConfig.pearlEnabled && entity instanceof EnderPearlEntity) {
@@ -264,10 +357,20 @@ public class HitboxRevealClient implements ClientModInitializer {
 			}
 		});
 
+		net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler, sender, client2) -> {
+			net.minecraft.client.network.ServerInfo info = client2.getCurrentServerEntry();
+			if (info != null && !client2.isInSingleplayer()) ModConfig.onJoinServer(info.address);
+		});
+
+		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(
+				net.minecraft.util.Identifier.of("hitboxreveal", "status"), StatusHud::render);
+
 		net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client2) -> {
+			ModConfig.onLeaveServer();
 			revealedPlayers.clear();
 			soloAutoTargets.clear();
 			revealAllTargets.clear();
+			pendingHits.clear();
 		});
 
 		UpdateChecker.checkAsync();
