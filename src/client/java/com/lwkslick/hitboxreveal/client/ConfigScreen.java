@@ -141,7 +141,7 @@ public class ConfigScreen {
                                         .build())
                                 .option(Option.<Float>createBuilder()
                                         .name(Text.literal("Detection range"))
-                                        .description(OptionDescription.of(Text.literal("Radius in blocks to scan for nearby players.")))
+                                        .description(OptionDescription.of(Text.literal("Radius in blocks to scan for players you can see. Never reaches past your render distance.")))
                                         .binding(20.0f, () -> ModConfig.soloAutoRange, v -> ModConfig.soloAutoRange = v)
                                         .controller(opt -> FloatSliderControllerBuilder.create(opt).range(5.0f, 300.0f).step(5.0f).valueFormatter(f -> Text.literal(String.format("%.0f blocks", f))))
                                         .build())
@@ -279,7 +279,7 @@ public class ConfigScreen {
 
                         .option(Option.<Boolean>createBuilder()
                                 .name(Text.literal("Only enemy projectiles"))
-                                .description(OptionDescription.of(Text.literal("Only show hitboxes for projectiles not thrown/shot by you.")))
+                                .description(OptionDescription.of(Text.literal("Hide hitboxes on your own projectiles. TNT, end crystals and other entities are always shown.")))
                                 .binding(true, () -> ModConfig.entityOnlyEnemy, v -> ModConfig.entityOnlyEnemy = v)
                                 .controller(TickBoxControllerBuilder::create)
                                 .build())
