@@ -458,4 +458,17 @@ public class ModConfig {
             e.printStackTrace();
         }
     }
+
+    /** Default value of every setting, captured before the config file is loaded. Used by the reset buttons. */
+    public static final java.util.Map<String, Object> DEFAULTS = new java.util.HashMap<>();
+    static {
+        for (java.lang.reflect.Field f : ModConfig.class.getFields()) {
+            int m = f.getModifiers();
+            if (!java.lang.reflect.Modifier.isStatic(m) || java.lang.reflect.Modifier.isFinal(m)) continue;
+            try {
+                Object v = f.get(null);
+                DEFAULTS.put(f.getName(), v instanceof java.util.List<?> l ? new java.util.ArrayList<>(l) : v);
+            } catch (IllegalAccessException ignored) {}
+        }
+    }
 }

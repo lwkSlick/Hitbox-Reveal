@@ -108,7 +108,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 			}
 			while (configKey.wasPressed()) {
 				if (client.currentScreen == null) {
-					client.setScreen(ConfigScreen.create(null));
+					client.setScreen(new com.lwkslick.hitboxreveal.client.gui.HitboxConfigScreen(null));
 				}
 			}
 
