@@ -66,6 +66,7 @@ public class HitboxRenderer {
         } else {
             box = rawBox;
         }
+        if (scale != 1f) box = scaleBox(box, scale);
 
         double dist = Math.sqrt(
                 (box.minX + box.maxX) * 0.5 * (box.minX + box.maxX) * 0.5 +
@@ -74,6 +75,7 @@ public class HitboxRenderer {
         );
         float scaledLw = Math.max(1.0f, ModConfig.lineWidth / (float)(dist * 0.3));
 
+        alpha *= distanceFade(dist);
         float fa = ModConfig.fillOpacity * alpha;
 
         int topArgb = ModConfig.gradientEnabled
@@ -96,9 +98,12 @@ public class HitboxRenderer {
         // Fill (with the hit-frame drain it covers only the bottom part, and is a bit stronger so it reads)
         float fillTop = fillLevel >= 0 ? (float) (box.minY + (box.maxY - box.minY) * fillLevel) : (float) box.maxY;
         float fillA = fillLevel >= 0 ? Math.max(fa, 0.35f * alpha) : fa;
-        if (fillA > 0.01f && fillTop > box.minY + 0.001) {
-            VertexConsumer fill = consumers.getBuffer(FILL_LAYER);
+        if (fillTop > box.minY + 0.001) {
+            VertexConsumer fill = null;
             for (Direction dir : Direction.values()) {
+                float faceA = fillLevel >= 0 ? fillA : faceAlpha(dir, alpha);
+                if (faceA <= 0.01f) continue;
+                if (fill == null) fill = consumers.getBuffer(FILL_LAYER);
                 boolean isTop = (dir == Direction.UP);
                 float cr = isTop ? r2 : r;
                 float cg = isTop ? g2 : g;
@@ -106,25 +111,25 @@ public class HitboxRenderer {
                 drawSide(mat, fill, dir,
                         (float)box.minX, (float)box.minY, (float)box.minZ,
                         (float)box.maxX, fillTop, (float)box.maxZ,
-                        r, g, b, fillA,
-                        cr, cg, cb, fillA);
+                        r, g, b, faceA,
+                        cr, cg, cb, faceA);
             }
         }
 
-        // Outline
+        // Outline, in the chosen line style
         if (ModConfig.outline) {
             VertexConsumer buf = consumers.getBuffer(RenderLayers.LINES);
-            if (ModConfig.cornerOnly) {
-                drawCorners(buf, mat,
-                        (float)box.minX, (float)box.minY, (float)box.minZ,
-                        (float)box.maxX, (float)box.maxY, (float)box.maxZ,
-                        r, g, b, alpha, r2, g2, b2, alpha, scaledLw);
-            } else {
-                drawEdges(buf, mat,
-                        (float)box.minX, (float)box.minY, (float)box.minZ,
-                        (float)box.maxX, (float)box.maxY, (float)box.maxZ,
-                        r, g, b, alpha, r2, g2, b2, alpha, scaledLw);
-            }
+            styledOutline(buf, mat, box, r, g, b, r2, g2, b2, alpha, scaledLw, ModConfig.cornerOnly);
+        }
+
+        // Scanline theme: a bright ring sweeping up the box
+        if (ModConfig.styleTheme == 3) {
+            double t = (System.currentTimeMillis() / 1000.0 * ModConfig.styleThemeSpeed * 0.6) % 1.0;
+            float y = (float) (box.minY + (box.maxY - box.minY) * t);
+            VertexConsumer buf = consumers.getBuffer(RenderLayers.LINES);
+            float e = 0.002f;
+            drawEdges(buf, mat, (float) box.minX - e, y, (float) box.minZ - e, (float) box.maxX + e, y, (float) box.maxZ + e,
+                    r2, g2, b2, alpha, r2, g2, b2, alpha, scaledLw * 1.5f);
         }
 
         // Eye height box
@@ -255,6 +260,24 @@ public class HitboxRenderer {
                              float r1, float g1, float b1, float a1,
                              float r2, float g2, float b2, float a2,
                              float lw) {
+        if (dashed) {
+            float dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
+            float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+            final float dash = 0.12f, gap = 0.08f;
+            if (len > dash + gap) {
+                dashed = false;
+                for (float s = 0; s < len; s += dash + gap) {
+                    float t1 = s / len, t2 = Math.min(len, s + dash) / len;
+                    line(buf, mat,
+                            x1 + dx * t1, y1 + dy * t1, z1 + dz * t1,
+                            x1 + dx * t2, y1 + dy * t2, z1 + dz * t2,
+                            lerp(r1, r2, t1), lerp(g1, g2, t1), lerp(b1, b2, t1), lerp(a1, a2, t1),
+                            lerp(r1, r2, t2), lerp(g1, g2, t2), lerp(b1, b2, t2), lerp(a1, a2, t2), lw);
+                }
+                dashed = true;
+                return;
+            }
+        }
         float nx = x2-x1, ny = y2-y1, nz = z2-z1;
         float len = (float)Math.sqrt(nx*nx + ny*ny + nz*nz);
         if (len == 0) len = 1;
@@ -315,6 +338,8 @@ public class HitboxRenderer {
 
         double edist = Math.sqrt(cx * cx + cy * cy + cz * cz);
         float entityLw = Math.max(1.0f, ModConfig.lineWidth / (float) (Math.max(edist, 0.1) * 0.3));
+        alpha *= distanceFade(edist);
+        if (alpha <= 0.01f) { matrices.pop(); return; }
 
         if (!outlineOnly) {
             float fa = ModConfig.fillOpacity * alpha;
@@ -338,10 +363,7 @@ public class HitboxRenderer {
         }
 
         VertexConsumer buf = consumers.getBuffer(RenderLayers.LINES);
-        drawEdges(buf, mat,
-                (float)box.minX, (float)box.minY, (float)box.minZ,
-                (float)box.maxX, (float)box.maxY, (float)box.maxZ,
-                r, g, b, alpha, r, g, b, alpha, entityLw);
+        styledOutline(buf, mat, box, r, g, b, r, g, b, alpha, entityLw, false);
 
         matrices.pop();
     }
@@ -423,5 +445,64 @@ public class HitboxRenderer {
                     r, g, b, a, 2.5f);
         }
         matrices.pop();
+    }
+
+    // ── Styles ───────────────────────────────────────────────────────────
+
+    /** Scale applied to the next player box (reveal grow animation). The caller resets it to 1. */
+    public static float scale = 1f;
+    private static boolean dashed = false;
+
+    private static float lerp(float a, float b, float t) { return a + (b - a) * t; }
+
+    private static Box scaleBox(Box b, double s) {
+        double cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2, cz = (b.minZ + b.maxZ) / 2;
+        double hw = (b.maxX - b.minX) / 2 * s, hh = (b.maxY - b.minY) / 2 * s, hd = (b.maxZ - b.minZ) / 2 * s;
+        return new Box(cx - hw, cy - hh, cz - hd, cx + hw, cy + hh, cz + hd);
+    }
+
+    /** 1 up close, fading to 0 between the start and end distance. */
+    static float distanceFade(double dist) {
+        if (!ModConfig.styleDistanceFade) return 1f;
+        float start = ModConfig.styleFadeStart, end = Math.max(start + 1, ModConfig.styleFadeEnd);
+        if (dist <= start) return 1f;
+        if (dist >= end) return 0f;
+        return (float) (1 - (dist - start) / (end - start));
+    }
+
+    private static float faceAlpha(Direction dir, float alpha) {
+        if (!ModConfig.stylePerFace) return ModConfig.fillOpacity * alpha;
+        return alpha * switch (dir) {
+            case UP -> ModConfig.styleFillTop;
+            case DOWN -> ModConfig.styleFillBottom;
+            default -> ModConfig.styleFillSide;
+        };
+    }
+
+    /** Edges or corners in the chosen line style: 0 solid, 1 dashed, 2 double, 3 glowing. The breathing glow theme adds a halo too. */
+    private static void styledOutline(VertexConsumer buf, Matrix4f mat, Box box,
+                                      float r, float g, float b, float r2, float g2, float b2,
+                                      float alpha, float lw, boolean corners) {
+        int style = ModConfig.styleLine;
+        if (style == 3 || ModConfig.styleTheme == 2) {
+            edgesOrCorners(buf, mat, box, r, g, b, r2, g2, b2, alpha * 0.22f, lw * 3.5f, corners);
+        }
+        dashed = style == 1;
+        edgesOrCorners(buf, mat, box, r, g, b, r2, g2, b2, alpha, lw, corners);
+        dashed = false;
+        if (style == 2) {
+            double in = Math.min(0.06, (box.maxX - box.minX) * 0.15);
+            Box inner = box.contract(in);
+            edgesOrCorners(buf, mat, inner, r, g, b, r2, g2, b2, alpha * 0.8f, Math.max(1f, lw * 0.6f), corners);
+        }
+    }
+
+    private static void edgesOrCorners(VertexConsumer buf, Matrix4f mat, Box box,
+                                       float r, float g, float b, float r2, float g2, float b2,
+                                       float alpha, float lw, boolean corners) {
+        if (corners) drawCorners(buf, mat, (float) box.minX, (float) box.minY, (float) box.minZ,
+                (float) box.maxX, (float) box.maxY, (float) box.maxZ, r, g, b, alpha, r2, g2, b2, alpha, lw);
+        else drawEdges(buf, mat, (float) box.minX, (float) box.minY, (float) box.minZ,
+                (float) box.maxX, (float) box.maxY, (float) box.maxZ, r, g, b, alpha, r2, g2, b2, alpha, lw);
     }
 }

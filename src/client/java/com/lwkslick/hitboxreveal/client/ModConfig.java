@@ -195,6 +195,26 @@ public class ModConfig {
     public static boolean cueIncoming           = false;
     public static int     cueColorIncoming      = 0xFFFF4D4D;
 
+    // 1.1.0: styles and themes. Fields starting with "style" or "mob" are saved automatically too.
+    public static int     styleTheme            = 0;      // 0 none, 1 rainbow, 2 breathing glow, 3 scanline, 4 team colors
+    public static float   styleThemeSpeed       = 1.0f;
+    public static int     styleLine             = 0;      // 0 solid, 1 dashed, 2 double, 3 glowing
+    public static boolean stylePerFace          = false;
+    public static float   styleFillTop          = 0.4f;
+    public static float   styleFillSide         = 0.1f;
+    public static float   styleFillBottom       = 0.0f;
+    public static boolean styleDistanceFade     = false;
+    public static float   styleFadeStart        = 32f;
+    public static float   styleFadeEnd          = 96f;
+    public static int     styleRevealAnim       = 0;      // 0 none, 1 fade in, 2 grow
+    public static boolean styleStreamer         = false;
+    public static boolean mobBoxes              = false;
+    public static boolean mobHostile            = true;
+    public static boolean mobPassive            = false;
+    public static int     mobColorHostile       = 0xFFFF4D4D;
+    public static int     mobColorPassive       = 0xFF4FD1A5;
+    public static boolean mobOutlineOnly        = true;
+
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path DEFAULT_PATH =
             FabricLoader.getInstance().getConfigDir().resolve("hitboxreveal.json");
@@ -260,7 +280,7 @@ public class ModConfig {
         java.util.Map<String, Integer> pinnedColors;
         boolean perServerProfiles; boolean distanceLabel; boolean hudStatus; boolean entityBoxes;
         boolean updateCheck; String lastNotifiedVersion;
-        java.util.Map<String, com.google.gson.JsonElement> cues;
+        java.util.Map<String, com.google.gson.JsonElement> extra;
 
         // Start from the current values, so a setting missing from an older
         // config file keeps its default instead of loading as false/0.
@@ -391,9 +411,9 @@ public class ModConfig {
             entityBoxes = ModConfig.entityBoxes;
             updateCheck = ModConfig.updateCheck;
             lastNotifiedVersion = ModConfig.lastNotifiedVersion;
-            cues = new java.util.TreeMap<>();
-            for (java.lang.reflect.Field f : cueFields()) {
-                try { cues.put(f.getName(), GSON.toJsonTree(f.get(null))); } catch (IllegalAccessException ignored) {}
+            extra = new java.util.TreeMap<>();
+            for (java.lang.reflect.Field f : extraFields()) {
+                try { extra.put(f.getName(), GSON.toJsonTree(f.get(null))); } catch (IllegalAccessException ignored) {}
             }
         }
     }
@@ -540,21 +560,22 @@ public class ModConfig {
         entityBoxes         = d.entityBoxes;
         updateCheck         = d.updateCheck;
         lastNotifiedVersion = d.lastNotifiedVersion != null ? d.lastNotifiedVersion : "";
-        if (d.cues != null) {
-            for (java.lang.reflect.Field f : cueFields()) {
-                com.google.gson.JsonElement v = d.cues.get(f.getName());
+        if (d.extra != null) {
+            for (java.lang.reflect.Field f : extraFields()) {
+                com.google.gson.JsonElement v = d.extra.get(f.getName());
                 if (v == null) continue;
                 try { f.set(null, GSON.fromJson(v, f.getType())); } catch (Exception ignored) {}
             }
         }
     }
 
-    /** Every PvP cue setting: public static fields whose name starts with "cue". */
-    private static java.util.List<java.lang.reflect.Field> cueFields() {
+    /** Settings saved by name: public static fields starting with "cue", "style" or "mob". */
+    private static java.util.List<java.lang.reflect.Field> extraFields() {
         java.util.List<java.lang.reflect.Field> out = new java.util.ArrayList<>();
         for (java.lang.reflect.Field f : ModConfig.class.getFields()) {
             int m = f.getModifiers();
-            if (f.getName().startsWith("cue") && java.lang.reflect.Modifier.isStatic(m) && !java.lang.reflect.Modifier.isFinal(m)) out.add(f);
+            String n = f.getName();
+            if ((n.startsWith("cue") || n.startsWith("style") || n.startsWith("mob")) && java.lang.reflect.Modifier.isStatic(m) && !java.lang.reflect.Modifier.isFinal(m)) out.add(f);
         }
         return out;
     }
@@ -590,6 +611,7 @@ public class ModConfig {
     public static String exportCode() {
         com.google.gson.JsonObject o = new Gson().toJsonTree(new Data()).getAsJsonObject();
         for (String k : new String[]{"friends", "pinnedColors", "lastNotifiedVersion", "perServerProfiles", "updateCheck"}) o.remove(k);
+        if (o.has("extra")) o.getAsJsonObject("extra").remove("styleStreamer");
         byte[] raw = o.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         try (java.util.zip.DeflaterOutputStream z = new java.util.zip.DeflaterOutputStream(bos)) { z.write(raw); } catch (IOException e) { return ""; }

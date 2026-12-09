@@ -95,7 +95,8 @@ public class UpdateChecker {
                                 .append(Text.literal("v" + latest + " ").formatted(Formatting.GREEN))
                                 .append(link);
                         mc.execute(() -> {
-                            if (mc.player == null) return;
+                            // Streamer mode: stay quiet and try again next launch.
+                            if (mc.player == null || ModConfig.styleStreamer) return;
                             mc.player.sendMessage(msg, false);
                             ModConfig.lastNotifiedVersion = latest;
                             ModConfig.save();

@@ -72,7 +72,26 @@ public class HitboxRevealClient implements ClientModInitializer {
 
 	private static KeyBinding toggleKey;
 	private static KeyBinding configKey;
-	private static KeyBinding friendKey, modeKey, entityKey;
+	private static KeyBinding friendKey, modeKey, entityKey, streamerKey;
+
+	/** When each revealed player's reveal started, for the fade-in and grow animations. */
+	private static final Map<UUID, Long> revealStart = new HashMap<>();
+	private static final long REVEAL_ANIM_MS = 220;
+
+	/** Base box color from the animated theme, or {@code base} when no theme applies. */
+	private static int themeColor(PlayerEntity p, int base, long now) {
+		switch (ModConfig.styleTheme) {
+			case 1 -> {
+				float hue = (float) ((now / 1000.0 * ModConfig.styleThemeSpeed * 0.25 + (p.getUuid().hashCode() & 0xFF) / 255.0) % 1.0);
+				return net.minecraft.util.math.MathHelper.hsvToArgb(hue, 0.7f, 1f, 255);
+			}
+			case 4 -> {
+				int tc = p.getTeamColorValue();
+				return p.getScoreboardTeam() != null && (tc & 0xFFFFFF) != 0xFFFFFF ? 0xFF000000 | tc : base;
+			}
+			default -> { return base; }
+		}
+	}
 
 	/** Friends: named in the list, or a scoreboard teammate when that option is on. */
 	public static boolean isFriend(PlayerEntity p, MinecraftClient client) {
@@ -90,7 +109,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 	}
 
 	private static void actionBar(MinecraftClient client, String msg) {
-		if (client.player != null) client.player.sendMessage(Text.literal(msg), true);
+		if (client.player != null && !ModConfig.styleStreamer) client.player.sendMessage(Text.literal(msg), true);
 	}
 
 	@Override
@@ -113,6 +132,9 @@ public class HitboxRevealClient implements ClientModInitializer {
 		entityKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
 				"key.hitboxreveal.entities", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, hitboxCategory
 		));
+		streamerKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+				"key.hitboxreveal.streamer", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, hitboxCategory
+		));
 
 		AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
 			if (!(world instanceof net.minecraft.client.world.ClientWorld)) return ActionResult.PASS;
@@ -131,11 +153,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 			PvpCues.tick(client);
 			while (toggleKey.wasPressed()) {
 				ModConfig.enabled = !ModConfig.enabled;
-				if (client.player != null) {
-					client.player.sendMessage(
-							Text.literal("HitboxReveal: " + (ModConfig.enabled ? "§aON" : "§cOFF")), true
-					);
-				}
+				actionBar(client, "HitboxReveal: " + (ModConfig.enabled ? "§aON" : "§cOFF"));
 			}
 			while (friendKey.wasPressed()) {
 				if (client.crosshairTarget instanceof net.minecraft.util.hit.EntityHitResult ehr
@@ -156,6 +174,11 @@ public class HitboxRevealClient implements ClientModInitializer {
 			while (entityKey.wasPressed()) {
 				ModConfig.entityBoxes = !ModConfig.entityBoxes;
 				actionBar(client, "HitboxReveal entity boxes: " + (ModConfig.entityBoxes ? "§aON" : "§cOFF"));
+				ModConfig.save();
+			}
+			while (streamerKey.wasPressed()) {
+				// Silent on purpose: streamer mode hides the mod's messages.
+				ModConfig.styleStreamer = !ModConfig.styleStreamer;
 				ModConfig.save();
 			}
 			while (configKey.wasPressed()) {
@@ -210,7 +233,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 						soloAutoTargets.clear();
 						soloAutoTargets.addAll(newTargets);
 						if (ModConfig.soloAutoActionBar && client.player != null)
-							client.player.sendMessage(Text.literal("§eSolo mode: §aON (" + nearby.size() + ")"), true);
+							actionBar(client, "§eSolo mode: §aON (" + nearby.size() + ")");
 					}
 					soloAutoLingerTimer = ModConfig.soloAutoLinger;
 					for (UUID id : soloAutoTargets) revealedPlayers.put(id, Integer.MAX_VALUE);
@@ -222,7 +245,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 						} else {
 							for (UUID id : soloAutoTargets) revealedPlayers.remove(id);
 							if (ModConfig.soloAutoActionBar && client.player != null)
-								client.player.sendMessage(Text.literal("§eSolo mode: §cLOST"), true);
+								actionBar(client, "§eSolo mode: §cLOST");
 							soloAutoTargets.clear();
 						}
 					}
@@ -256,8 +279,9 @@ public class HitboxRevealClient implements ClientModInitializer {
 
 		WorldRenderEvents.AFTER_ENTITIES.register(context -> {
 			MinecraftClient client = MinecraftClient.getInstance();
-			if (!ModConfig.enabled) return;
+			if (!ModConfig.enabled || ModConfig.styleStreamer) return;
 			if (client.world == null || client.player == null) return;
+			revealStart.keySet().removeIf(id -> !revealedPlayers.containsKey(id));
 
 			long now = System.currentTimeMillis();
 
@@ -286,9 +310,9 @@ public class HitboxRevealClient implements ClientModInitializer {
 				if (isSelf) color = ModConfig.colorDefault;
 				else if (pinned != null) color = pinned;
 				else if (ModConfig.friendsMode == 1 && isFriend(player, client)) color = ModConfig.colorFriend;
-				else if (justHit) color = ModConfig.colorDefault;
+				else if (justHit) color = themeColor(player, ModConfig.colorDefault, now);
 				else if (ModConfig.closeColorEnabled && smartTargeted) color = ModConfig.colorClose;
-				else color = ModConfig.colorDefault;
+				else color = themeColor(player, ModConfig.colorDefault, now);
 				if (!isSelf) color = PvpCues.color(client.player, player, color);
 
 				float alpha = 1.0f;
@@ -303,8 +327,17 @@ public class HitboxRevealClient implements ClientModInitializer {
 				}
 
 				if (!isSelf) alpha *= PvpCues.alpha(client.player, player);
+				if (ModConfig.styleTheme == 2) alpha *= 0.65f + 0.35f * (float) Math.sin(now / 1000.0 * ModConfig.styleThemeSpeed * Math.PI);
+				if (ModConfig.styleRevealAnim != 0 && !isSelf) {
+					long start = revealStart.computeIfAbsent(player.getUuid(), k -> now);
+					float t = Math.min(1f, (now - start) / (float) REVEAL_ANIM_MS);
+					float ease = 1f - (1f - t) * (1f - t);
+					if (ModConfig.styleRevealAnim == 1) alpha *= ease;
+					else HitboxRenderer.scale = 0.4f + 0.6f * ease;
+				}
 
 				HitboxRenderer.renderBox(context, player, color, alpha, isSelf ? -1f : PvpCues.fillLevel(player));
+				HitboxRenderer.scale = 1f;
 				if (ModConfig.distanceLabel && !isSelf) HitboxRenderer.renderDistanceLabel(context, player, alpha);
 				if (ModConfig.cueCombo && ModConfig.cueComboCount && !isSelf) {
 					int n = PvpCues.comboCount(player.getUuid());
@@ -322,6 +355,19 @@ public class HitboxRevealClient implements ClientModInitializer {
 			for (PvpCues.Spark sp : PvpCues.sparks) {
 				float age = Math.min(1f, (PvpCues.ticks - sp.at() + tp) / PvpCues.SPARK_LIFE);
 				HitboxRenderer.renderSpark(context, sp.pos(), sp.color(), age);
+			}
+
+			// Mob hitboxes (off by default)
+			if (ModConfig.mobBoxes && (ModConfig.mobHostile || ModConfig.mobPassive)) {
+				Vec3d mp = client.player.getEntityPos();
+				Box mb = new Box(mp.subtract(48, 48, 48), mp.add(48, 48, 48));
+				for (net.minecraft.entity.mob.MobEntity mob : client.world.getEntitiesByClass(net.minecraft.entity.mob.MobEntity.class, mb,
+						m -> !m.isRemoved() && !m.isInvisibleTo(client.player))) {
+					boolean hostile = mob instanceof net.minecraft.entity.mob.Monster;
+					if (hostile ? !ModConfig.mobHostile : !ModConfig.mobPassive) continue;
+					HitboxRenderer.renderEntityBox(context, mob, hostile ? ModConfig.mobColorHostile : ModConfig.mobColorPassive,
+							1f, ModConfig.mobOutlineOnly, 1f);
+				}
 			}
 
 			// Entity hitboxes
@@ -399,6 +445,7 @@ public class HitboxRevealClient implements ClientModInitializer {
 			revealAllTargets.clear();
 			pendingHits.clear();
 			PvpCues.clear();
+			revealStart.clear();
 		});
 
 		UpdateChecker.checkAsync();

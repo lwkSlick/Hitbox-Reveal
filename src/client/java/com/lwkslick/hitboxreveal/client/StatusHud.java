@@ -9,7 +9,7 @@ final class StatusHud {
     private StatusHud() {}
 
     static void render(DrawContext ctx, RenderTickCounter tickCounter) {
-        if (!ModConfig.hudStatus) return;
+        if (!ModConfig.hudStatus || ModConfig.styleStreamer) return;
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.options.hudHidden || client.player == null) return;
         String mode = ModConfig.revealAll ? "All" : ModConfig.soloAutoReveal ? "Solo" : "On hit";

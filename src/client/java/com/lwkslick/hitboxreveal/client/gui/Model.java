@@ -196,13 +196,35 @@ public final class Model {
                     "colorDefault", 0xFFFFFF00, "colorGradientTop", 0xFFFF4D4D, "closeColorEnabled", true, "colorClose", 0xFFFF4FD8)),
             new Preset("corners", "Corners only", "Corner brackets and a light fill", java.util.Map.of(
                     "outline", true, "cornerOnly", true, "cornerLength", 0.3f, "lineWidth", 3f, "fillOpacity", 0.1f,
-                    "gradientEnabled", false)));
+                    "gradientEnabled", false)),
+            new Preset("colorblind", "Colorblind safe", "Okabe-Ito colors that stay distinct for all common color blindness", colorblind()),
+            new Preset("contrast", "High contrast", "Thick white glowing lines, no fill", java.util.Map.of(
+                    "outline", true, "cornerOnly", false, "lineWidth", 5f, "fillOpacity", 0f, "gradientEnabled", false,
+                    "colorDefault", 0xFFFFFFFF, "closeColorEnabled", true, "colorClose", 0xFFFFFF00, "styleLine", 3, "stylePerFace", false)));
+
+    private static java.util.Map<String, Object> colorblind() {
+        java.util.Map<String, Object> m = new java.util.HashMap<>();
+        m.put("gradientEnabled", false);
+        m.put("colorDefault", 0xFF56B4E9);     // sky blue
+        m.put("colorClose", 0xFFE69F00);       // orange
+        m.put("colorFriend", 0xFF009E73);      // bluish green
+        m.put("cueColorReachIn", 0xFF009E73);
+        m.put("cueColorReachOut", 0xFFD55E00); // vermillion
+        m.put("cueColorThreat", 0xFFD55E00);
+        m.put("cueColorCrit", 0xFFF0E442);     // yellow
+        m.put("cueColorShield", 0xFF0072B2);   // blue
+        m.put("cueColorHealing", 0xFFCC79A7);  // reddish purple
+        m.put("cueColorIncoming", 0xFFD55E00);
+        m.put("mobColorHostile", 0xFFD55E00);
+        m.put("mobColorPassive", 0xFF009E73);
+        return m;
+    }
 
     private static java.util.Map<String, Object> lookDefaults() {
         java.util.Map<String, Object> m = new java.util.HashMap<>();
         for (String k : new String[]{"outline", "cornerOnly", "cornerLength", "lineWidth", "fillOpacity", "gradientEnabled",
                 "gradientFlip", "colorDefault", "colorGradientTop", "closeColorEnabled", "colorClose", "pulse", "pulseSpeed",
-                "eyeHeightBox", "lookVector"})
+                "eyeHeightBox", "lookVector", "styleTheme", "styleLine", "stylePerFace"})
             m.put(k, ModConfig.DEFAULTS.get(k));
         return m;
     }
@@ -226,7 +248,8 @@ public final class Model {
                 .add(new Bool("soloAutoActionBar", "Action bar messages", "Show when solo mode turns on and off").when(() -> ModConfig.soloAutoReveal));
         general.group("other", "Other")
                 .add(new Bool("perServerProfiles", "Settings per server", "Each server remembers its own settings. Singleplayer uses your main settings."))
-                .add(new Bool("updateCheck", "Update notice", "Tell me once when a new version is out"));
+                .add(new Bool("updateCheck", "Update notice", "Tell me once when a new version is out"))
+                .add(new Bool("styleStreamer", "Streamer mode", "Hides every box, the HUD label and the mod's messages. Has its own key."));
         general.group("self", "Your own box")
                 .add(new Bool("selfReveal", "Show my box", "Your own box, in third person only"))
                 .add(new Bool("selfRevealPermanent", "Always show my box", "Not only after hits").when(() -> ModConfig.selfReveal));
@@ -261,6 +284,19 @@ public final class Model {
                 .add(new Choice("playerSizePreset", "Box size", "For servers that scale players", "Default", "Minimum", "Maximum"))
                 .add(new Num("playerSizeMin", "Minimum scale", null, 0.1, 1, 0.05, Model::times).when(() -> ModConfig.playerSizePreset == 1))
                 .add(new Num("playerSizeMax", "Maximum scale", null, 1, 3, 0.1, Model::times).when(() -> ModConfig.playerSizePreset == 2));
+        boxes.group("style", "Style")
+                .add(new Choice("styleTheme", "Theme", "Animated look for the box color and lines", "None", "Rainbow", "Breathing glow", "Scanline", "Team colors"))
+                .add(new Num("styleThemeSpeed", "Theme speed", null, 0.2, 4, 0.1, Model::times).when(() -> ModConfig.styleTheme > 0 && ModConfig.styleTheme < 4))
+                .add(new Choice("styleLine", "Line style", null, "Solid", "Dashed", "Double", "Glowing").when(() -> ModConfig.outline))
+                .add(new Bool("stylePerFace", "Per-face fill", "Set the top, sides and bottom fill separately"))
+                .add(new Num("styleFillTop", "Top fill", null, 0, 1, 0.05, Model::pct).when(() -> ModConfig.stylePerFace))
+                .add(new Num("styleFillSide", "Side fill", null, 0, 1, 0.05, Model::pct).when(() -> ModConfig.stylePerFace))
+                .add(new Num("styleFillBottom", "Bottom fill", null, 0, 1, 0.05, Model::pct).when(() -> ModConfig.stylePerFace));
+        boxes.group("motion", "Fade and animation")
+                .add(new Bool("styleDistanceFade", "Distance fade", "Far boxes fade out smoothly"))
+                .add(new Num("styleFadeStart", "Fade starts at", null, 4, 128, 4, Model::blocks).when(() -> ModConfig.styleDistanceFade))
+                .add(new Num("styleFadeEnd", "Gone at", null, 8, 256, 4, Model::blocks).when(() -> ModConfig.styleDistanceFade))
+                .add(new Choice("styleRevealAnim", "Reveal animation", "How a box appears when a reveal starts", "None", "Fade in", "Grow"));
         tabs.add(boxes);
 
         Tab pvp = new Tab("pvp", "PvP cues", "Combat cues on revealed boxes. All start off.", false);
@@ -337,6 +373,14 @@ public final class Model {
             g.dot = () -> enabled.get() ? c.get() : 0xFF3A3D45;
             entities.groups.add(g);
         }
+        Group mobs = new Group("mobs", "Mobs", false);
+        mobs.add(new Bool("mobBoxes", "Mob boxes", "Boxes on mobs, for non-PvP play"))
+                .add(new Bool("mobHostile", "Hostile mobs", null).when(() -> ModConfig.mobBoxes))
+                .add(new Color("mobColorHostile", "Hostile color", null).when(() -> ModConfig.mobBoxes && ModConfig.mobHostile))
+                .add(new Bool("mobPassive", "Passive mobs", null).when(() -> ModConfig.mobBoxes))
+                .add(new Color("mobColorPassive", "Passive color", null).when(() -> ModConfig.mobBoxes && ModConfig.mobPassive))
+                .add(new Bool("mobOutlineOnly", "Outline only", "No fill").when(() -> ModConfig.mobBoxes));
+        entities.groups.add(1, mobs);
         tabs.add(entities);
 
         Tab friends = new Tab("friends", "Friends", "Friends and players with their own color", true);
