@@ -11,17 +11,17 @@ import org.jetbrains.annotations.Nullable;
  *
  * @param yaw     turn around the vertical axis, degrees
  * @param pitch   tilt toward the viewer, degrees
- * @param pose    0 stand, 1 walk, 2 sneak
+ * @param stance  0 stand, 1 walk, 2 sneak
  * @param mode    0 just hit, 1 aimed at, 2 friend, 3 fading out, 4 your own box
  * @param seconds animation clock
  */
-public record PreviewState(PlayerEntityModel model, Identifier texture, float yaw, float pitch, int pose, int mode, float seconds,
+public record PreviewState(PlayerEntityModel model, Identifier texture, float yaw, float pitch, int stance, int mode, float seconds, @Nullable Ent entity,
                            int x1, int y1, int x2, int y2, float scale,
                            @Nullable ScreenRect scissorArea, @Nullable ScreenRect bounds) implements SpecialGuiElementRenderState {
 
-    public PreviewState(PlayerEntityModel model, Identifier texture, float yaw, float pitch, int pose, int mode, float seconds,
+    public PreviewState(PlayerEntityModel model, Identifier texture, float yaw, float pitch, int stance, int mode, float seconds, @Nullable Ent entity,
                         int x1, int y1, int x2, int y2, float scale, @Nullable ScreenRect scissorArea) {
-        this(model, texture, yaw, pitch, pose, mode, seconds, entity, x1, y1, x2, y2, scale, scissorArea,
+        this(model, texture, yaw, pitch, stance, mode, seconds, entity, x1, y1, x2, y2, scale, scissorArea,
                 SpecialGuiElementRenderState.createBounds(x1, y1, x2, y2, scissorArea));
     }
 

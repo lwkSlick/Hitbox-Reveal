@@ -40,7 +40,7 @@ public class PreviewRenderer extends SpecialGuiElementRenderer<PreviewState> {
     public void render(PreviewState s, MatrixStack m) {
         setLighting();
         float t = s.seconds();
-        boolean sneak = s.pose() == 2, walk = s.pose() == 1;
+        boolean sneak = s.stance() == 2, walk = s.stance() == 1;
 
         m.push();
         m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(s.pitch()));
@@ -103,7 +103,6 @@ public class PreviewRenderer extends SpecialGuiElementRenderer<PreviewState> {
             model.leftArm.originY = 5.2f;
             model.rightArm.originY = 5.2f;
         }
-        model.hat.copyTransform(model.head);
     }
 
     private void drawBox(Matrix4f mat, int mode, float t, boolean sneak, float headYaw, float headPitch) {
