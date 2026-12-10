@@ -105,6 +105,33 @@ public final class Model {
         }
 
         public String text() { return fmt.apply(get()); }
+
+        /** Typed values use the unit shown on screen: seconds for tick settings, percent for 0..1 settings. */
+        private double factor() {
+            if (fmt.apply(20).endsWith(" s")) return 1 / 20.0;
+            if (fmt.apply(1).equals("100%")) return 100;
+            return 1;
+        }
+
+        /** The current value as you'd type it. */
+        public String editText() {
+            double d = get() * factor();
+            if (Math.abs(d - Math.rint(d)) < 1e-6) return String.valueOf((long) Math.rint(d));
+            String s = String.format(java.util.Locale.ROOT, "%.2f", d);
+            return s.replaceAll("0+$", "").replaceAll("\\.$", "");
+        }
+
+        /** Sets the value from typed text, clamped to the slider's range. Returns false if it isn't a number. */
+        public boolean setFromText(String t) {
+            try {
+                double v = Double.parseDouble(t.trim().replace(',', '.').replaceAll("[^0-9.+-]", "")) / factor();
+                v = Math.max(min, Math.min(max, v));
+                if (integer) put((int) Math.round(v)); else put((float) v);
+                return true;
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
     }
 
     public static final class Color extends Opt {
@@ -137,8 +164,10 @@ public final class Model {
         public boolean collapsed;
         public Supplier<String> summary = () -> "";
         public IntSupplier dot = () -> 0;
+        public final String key;
 
         Group(String key, String title, boolean collapsible) {
+            this.key = key;
             this.title = tr("hitboxreveal.group." + key, title);
             this.collapsible = collapsible;
             this.collapsed = collapsible;
@@ -248,8 +277,8 @@ public final class Model {
         general.group("solo", "Solo auto-reveal")
                 .add(new Bool("soloAutoReveal", "Solo auto-reveal", "Reveal players automatically when only a few are in sight"))
                 .add(new Num("soloAutoRange", "Range", "Never reaches past your render distance", 5, 300, 5, Model::blocks).when(() -> ModConfig.soloAutoReveal))
-                .add(new Num("soloAutoMaxPlayers", "Max players", "Turns off when more players than this are in sight", 1, 10, 1, Model::whole).when(() -> ModConfig.soloAutoReveal))
-                .add(new Num("soloAutoLinger", "Linger", "Keep boxes this long after a player leaves", 0, 200, 10, Model::seconds).when(() -> ModConfig.soloAutoReveal))
+                .add(new Num("soloAutoMaxPlayers", "Max players", "Turns off when more players than this are in sight", 1, 100, 1, Model::whole).when(() -> ModConfig.soloAutoReveal))
+                .add(new Num("soloAutoLinger", "Linger", "Keep boxes this long after a player leaves", 0, 200, 5, Model::seconds).when(() -> ModConfig.soloAutoReveal))
                 .add(new Bool("soloAutoActionBar", "Action bar messages", "Show when solo mode turns on and off").when(() -> ModConfig.soloAutoReveal));
         general.group("other", "Other")
                 .add(new Bool("perServerProfiles", "Settings per server", "Each server remembers its own settings. Singleplayer uses your main settings."))
@@ -374,7 +403,7 @@ public final class Model {
             enabled.when(() -> ModConfig.entityBoxes);
             g.add(enabled)
                     .add(c.when(() -> b(on)))
-                    .add(new Num(size, "Size", null, 0.25, 3, 0.25, Model::times).when(() -> b(on)))
+                    .add(new Num(size, "Size", null, 0.25, 3, 0.05, Model::times).when(() -> b(on)))
                     .add(new Bool(key + "OutlineOnly", "Outline only", "No fill").when(() -> b(on)));
             String onTxt = tr("hitboxreveal.state.on", "On"), offTxt = tr("hitboxreveal.state.off", "Off");
             g.summary = () -> enabled.get() ? onTxt : offTxt;

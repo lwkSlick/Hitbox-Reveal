@@ -579,7 +579,7 @@ public class ModConfig {
     }
 
     /** Keeps every number inside the range the settings screen allows, so a hand-edited file or share code can't break rendering. */
-    static void sanitize() {
+    public static void sanitize() {
         revealTicks        = clamp(revealTicks, 5, 2400);
         soloAutoRange      = clamp(soloAutoRange, 5, 300);
         soloAutoMaxPlayers = clamp(soloAutoMaxPlayers, 1, 10);

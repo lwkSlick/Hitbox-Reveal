@@ -146,63 +146,21 @@ public class HitboxRenderer {
         matrices.push();
         Matrix4f mat = matrices.peek().getPositionMatrix();
 
-        // Fill (with the hit-frame drain it covers only the bottom part, and is a bit stronger so it reads)
-        float fillTop = fillLevel >= 0 ? (float) (box.minY + (box.maxY - box.minY) * fillLevel) : (float) box.maxY;
-        float fillA = fillLevel >= 0 ? Math.max(fa, 0.35f * alpha) : fa;
-        if (fills() && fillTop > box.minY + 0.001) {
-            VertexConsumer fill = null;
-            for (Direction dir : Direction.values()) {
-                float faceA = fillLevel >= 0 ? fillA : faceAlpha(dir, alpha);
-                if (faceA <= 0.01f) continue;
-                if (fill == null) fill = consumers.getBuffer(fillLayer());
-                boolean isTop = (dir == Direction.UP);
-                float cr = isTop ? r2 : r;
-                float cg = isTop ? g2 : g;
-                float cb = isTop ? b2 : b;
-                drawSide(mat, fill, dir,
-                        (float)box.minX, (float)box.minY, (float)box.minZ,
-                        (float)box.maxX, fillTop, (float)box.maxZ,
-                        r, g, b, faceA,
-                        cr, cg, cb, faceA);
-            }
-        }
-
+        drawShape(consumers, mat, box, r, g, b, r2, g2, b2, alpha, scaledLw, fillLevel, target.getStandingEyeHeight());
         if (!lines()) { matrices.pop(); return; }
-
-        // Outline, in the chosen line style
-        if (ModConfig.outline) {
-            VertexConsumer buf = consumers.getBuffer(RenderLayers.LINES);
-            styledOutline(buf, mat, box, r, g, b, r2, g2, b2, alpha, scaledLw, ModConfig.cornerOnly);
-        }
-
-        // Scanline theme: a bright ring sweeping up the box
-        if (ModConfig.styleTheme == 3) {
-            double t = (System.currentTimeMillis() / 1000.0 * ModConfig.styleThemeSpeed * 0.6) % 1.0;
-            float y = (float) (box.minY + (box.maxY - box.minY) * t);
-            VertexConsumer buf = consumers.getBuffer(RenderLayers.LINES);
-            float e = 0.002f;
-            drawEdges(buf, mat, (float) box.minX - e, y, (float) box.minZ - e, (float) box.maxX + e, y, (float) box.maxZ + e,
-                    r2, g2, b2, alpha, r2, g2, b2, alpha, scaledLw * 1.5f);
-        }
-
-        // Eye height box
-        if (ModConfig.eyeHeightBox) {
-            double eyeY = box.minY + target.getStandingEyeHeight();
-            double expand = 1.0E-4;
-            Box eyeBox = new Box(
-                    box.minX - expand, eyeY - 0.01, box.minZ - expand,
-                    box.maxX + expand, eyeY + 0.01, box.maxZ + expand);
-            VertexConsumer buf = consumers.getBuffer(RenderLayers.LINES);
-            drawEdges(buf, mat,
-                    (float)eyeBox.minX, (float)eyeBox.minY, (float)eyeBox.minZ,
-                    (float)eyeBox.maxX, (float)eyeBox.maxY, (float)eyeBox.maxZ,
-                    r, g, b, alpha, r, g, b, alpha, scaledLw);
-        }
 
         // Look vector
         if (ModConfig.lookVector) {
             Vec3d eyePos = lerpedPos.add(0, target.getStandingEyeHeight(), 0).subtract(cam);
-            Vec3d lookDir = target.getRotationVec(tickProgress);
+            drawArrow(consumers, mat, eyePos, target.getRotationVec(tickProgress), r, g, b, alpha);
+        }
+
+        matrices.pop();
+    }
+
+    /** The look arrow: a line from the eyes plus four fins at its tip. */
+    public static void drawArrow(VertexConsumerProvider consumers, Matrix4f mat, Vec3d eyePos, Vec3d lookDir,
+                                 float r, float g, float b, float alpha) {
             Vec3d arrowEnd = eyePos.add(lookDir.multiply(ModConfig.lookVectorLength));
             VertexConsumer buf = consumers.getBuffer(RenderLayers.LINES);
             float lw = ModConfig.lookVectorWidth;
@@ -225,9 +183,69 @@ public class HitboxRenderer {
                         (float)arrowEnd.x, (float)arrowEnd.y, (float)arrowEnd.z,
                         r, g, b, alpha, lw);
             }
+    }
+
+    /**
+     * Fill, outline in the chosen style, scanline and eye line of one box. Shared by the world renderer and the
+     * settings screen preview, so the preview always matches the game.
+     */
+    public static void drawShape(VertexConsumerProvider consumers, Matrix4f mat, Box box,
+                                 float r, float g, float b, float r2, float g2, float b2,
+                                 float alpha, float scaledLw, float fillLevel, double eyeHeight) {
+        float fa = ModConfig.fillOpacity * alpha;
+        // Fill (with the hit-frame drain it covers only the bottom part, and is a bit stronger so it reads)
+        float fillTop = fillLevel >= 0 ? (float) (box.minY + (box.maxY - box.minY) * fillLevel) : (float) box.maxY;
+        float fillA = fillLevel >= 0 ? Math.max(fa, 0.35f * alpha) : fa;
+        if (fills() && fillTop > box.minY + 0.001) {
+            VertexConsumer fill = null;
+            for (Direction dir : Direction.values()) {
+                float faceA = fillLevel >= 0 ? fillA : faceAlpha(dir, alpha);
+                if (faceA <= 0.01f) continue;
+                if (fill == null) fill = consumers.getBuffer(fillLayer());
+                boolean isTop = (dir == Direction.UP);
+                float cr = isTop ? r2 : r;
+                float cg = isTop ? g2 : g;
+                float cb = isTop ? b2 : b;
+                drawSide(mat, fill, dir,
+                        (float)box.minX, (float)box.minY, (float)box.minZ,
+                        (float)box.maxX, fillTop, (float)box.maxZ,
+                        r, g, b, faceA,
+                        cr, cg, cb, faceA);
+            }
         }
 
-        matrices.pop();
+        if (!lines()) return;
+
+        // Outline, in the chosen line style
+        if (ModConfig.outline) {
+            VertexConsumer buf = consumers.getBuffer(RenderLayers.LINES);
+            styledOutline(buf, mat, box, r, g, b, r2, g2, b2, alpha, scaledLw, ModConfig.cornerOnly);
+        }
+
+        // Scanline theme: a bright ring sweeping up the box
+        if (ModConfig.styleTheme == 3) {
+            double t = (System.currentTimeMillis() / 1000.0 * ModConfig.styleThemeSpeed * 0.6) % 1.0;
+            float y = (float) (box.minY + (box.maxY - box.minY) * t);
+            VertexConsumer buf = consumers.getBuffer(RenderLayers.LINES);
+            float e = 0.002f;
+            drawEdges(buf, mat, (float) box.minX - e, y, (float) box.minZ - e, (float) box.maxX + e, y, (float) box.maxZ + e,
+                    r2, g2, b2, alpha, r2, g2, b2, alpha, scaledLw * 1.5f);
+        }
+
+        // Eye height box
+        if (ModConfig.eyeHeightBox && eyeHeight >= 0) {
+            double eyeY = box.minY + eyeHeight;
+            double expand = 1.0E-4;
+            Box eyeBox = new Box(
+                    box.minX - expand, eyeY - 0.01, box.minZ - expand,
+                    box.maxX + expand, eyeY + 0.01, box.maxZ + expand);
+            VertexConsumer buf = consumers.getBuffer(RenderLayers.LINES);
+            drawEdges(buf, mat,
+                    (float)eyeBox.minX, (float)eyeBox.minY, (float)eyeBox.minZ,
+                    (float)eyeBox.maxX, (float)eyeBox.maxY, (float)eyeBox.maxZ,
+                    r, g, b, alpha, r, g, b, alpha, scaledLw);
+        }
+
     }
 
     private static void drawSide(Matrix4f mat, VertexConsumer buf, Direction side,

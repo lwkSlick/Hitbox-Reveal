@@ -317,6 +317,8 @@ public class HitboxRevealClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		ModConfig.load();
 		ServerLimits.register();
+		net.fabricmc.fabric.api.client.rendering.v1.SpecialGuiElementRegistry.register(
+				ctx -> new com.lwkslick.hitboxreveal.client.gui.PreviewRenderer(ctx.vertexConsumers()));
 
 		KeyBinding.Category hitboxCategory = new KeyBinding.Category(net.minecraft.util.Identifier.of("hitboxreveal", "keycategory"));
 		toggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
